@@ -13,6 +13,10 @@ Chỉ phiên điều phối hoặc tích hợp được chỉ định cập nh�
 
 ## Triển khai P5
 
+### PRE-EVAL-01
+
+Đã triển khai nguyên tắc clarification tổng quát và trang tổng hợp usage/duration dựa trên evidence hiện có; regression offline PostgreSQL synthetic và kiểm tra contract được thực hiện trong assignment tích hợp. Kiểm thử fixture không chứng minh chất lượng quyết định Interpreter. Live trên revision mới và development evaluation chưa thực hiện; các điều kiện evaluator độc lập vẫn áp dụng.
+
 ### UAT-INTEGRATION-01
 
 Owner UAT yêu cầu accounting knowledge dùng chung, lựa chọn context bảo toàn dependency, validation ngữ nghĩa có evidence và usage/duration đầy đủ hơn. Ba thay đổi đã tích hợp tại `3454f04`, `bc54aa1` và `fb1103e`; quyết định DEC-01–03 nằm trong [thiết kế](../docs/00-project-design.md) và [contract](../docs/01-shared-contracts.md). Kiểm chứng tích hợp synthetic và các giới hạn được ghi tại [báo cáo](../plans/reports/integration-261207-2038-uat-integration.md).
