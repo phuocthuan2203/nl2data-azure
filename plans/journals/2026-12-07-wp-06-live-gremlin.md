@@ -7,4 +7,6 @@ Branch fast-forward từ `d904079` đến `5fcf9a2`. Factory client giới hạn
 
 Python 3.13.14 cài và import `gremlinpython==3.8.2` trong virtualenv riêng; test factory với driver thật đạt. Bộ fixture graph, Gremlin và Search: 32 passed, 1 skipped khi manifest chưa có driver; Ruff đạt. Chuyển T4 pin driver 3.8.2 và cập nhật lockfile. Đây là compatibility cục bộ, không phải bảo đảm hỗ trợ vendor hoặc bằng chứng Azure.
 
+Driver thật cũng được kiểm qua wire giả lập: request có MIME GraphSON V2, text query và bindings tách riêng; `DriverTransport` thu đủ kết quả từ response 206 rồi 200. Hai test client/transport đạt trong virtualenv driver riêng. Wire giả lập không kiểm tra TLS, xác thực, ngữ nghĩa Gremlin hay response thực của Cosmos.
+
 Chưa tạo graph hay chạy live. Cần owner cho phép tạo graph riêng với partition `/partition`, ingest và readback, cấp credential data-plane và quyền Search/embedding cho truy vấn synthetic. Chưa có counts, traversal hoặc Search live để báo cáo.
