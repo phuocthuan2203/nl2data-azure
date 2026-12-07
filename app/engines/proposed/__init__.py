@@ -1,1 +1,5 @@
-"""Proposed engine core: execution results require independent validation."""
+"""Proposed engine with independent validation and shared delivery."""
+
+from .engine import ProposedEngine
+
+__all__ = ["ProposedEngine"]

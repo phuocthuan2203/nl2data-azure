@@ -36,11 +36,17 @@ class ProposedOrchestrator:
         self.recorder, self.persistence = recorder, persistence
         self.schema, self.max_items, self.token_budget = schema, max_items, token_budget
 
-    async def run(self, context):
+    async def run(self, context, previous_board=None):
         if self.recorder.run_id != context.run_id:
             raise ValueError("recorder belongs to another run")
-        board = ExecutionBoard(run_id=context.run_id, original_question=context.original_question,
-                               interactions=context.interactions)
+        board = (previous_board.model_copy(update={"interactions": context.interactions,
+                   "stage": "created", "feedback": None, "selected_result": None,
+                   "terminal_message": None})
+                 if previous_board else ExecutionBoard(run_id=context.run_id,
+                     original_question=context.original_question, interactions=context.interactions))
+        prior_candidate_count = len(board.sql_candidates)
+        previous_needs = (set(board.intent_assessment.knowledge_needs)
+                          if board.intent_assessment else set())
         stage = "interpreter"
         common = {"question": context.original_question,
                   "history": [i.model_dump(mode="json") for i in context.interactions]}
@@ -50,7 +56,7 @@ class ProposedOrchestrator:
                 async with self.recorder.span("proposed.workflow", attributes={
                     "target": context.target, "knowledge_version": context.profile.knowledge_version
                 }) as span:
-                    board = board.model_copy(update={"evidence_span_ids": (span.span_id,)})
+                    board = board.model_copy(update={"evidence_span_ids": board.evidence_span_ids + (span.span_id,)})
 
                     async def save_execution(current, *, final, selected=False):
                         execution = current.execution_outcomes[-1]
@@ -59,7 +65,7 @@ class ProposedOrchestrator:
                         await self.persistence.save_result(ResultRecord(result_id=execution.result_id,
                             run_id=context.run_id, candidate_id=candidate.candidate_id, sql=candidate.sql,
                             outcome=execution.outcome, is_final_candidate=final, is_selected=selected,
-                            is_delivered=False), span_id=span.span_id)
+                            is_delivered=False), span_id=execution.evidence_span_id or span.span_id)
 
                     def queue_correction(current, feedback):
                         nonlocal board
@@ -78,11 +84,26 @@ class ProposedOrchestrator:
                     async def interpret(current, workflow_context: WorkflowContext):
                         nonlocal board, stage
                         stage = "interpreter"
-                        intent = await self.interpreter.run(common)
+                        interpreter_input = dict(common)
+                        if current.active_knowledge_context:
+                            interpreter_input["existing_knowledge"] = [
+                                {"knowledge_id": item.knowledge_id, "content": item.content}
+                                for item in current.active_knowledge_context.items]
+                        intent = await self.interpreter.run(interpreter_input)
                         board = current.model_copy(update={"stage": "interpreted", "intent_assessment": intent})
                         span.event("interpretation", {"assessment": intent.model_dump(mode="json")})
                         if intent.decision != Decision.PROCEED:
-                            board = board.model_copy(update={"stage": intent.decision.value.lower()})
+                            board = board.model_copy(update={"stage": intent.decision.value.lower(),
+                                                             "terminal_message": intent.reason})
+                        elif (previous_board and previous_board.intent_assessment
+                              and current.active_knowledge_context
+                              and current.active_knowledge_context.items
+                              and intent.intent == previous_board.intent_assessment.intent
+                              and not current.active_knowledge_context.limits_reached
+                              and set(intent.knowledge_needs) <= previous_needs):
+                            board = board.model_copy(update={"stage": "retrieved"})
+                            span.event("knowledge_reused", {"knowledge_ids": [
+                                item.knowledge_id for item in current.active_knowledge_context.items]})
                         await workflow_context.send_message(board)
 
                     @executor(id="retrieve", input=ExecutionBoard, output=ExecutionBoard)
@@ -109,12 +130,18 @@ class ProposedOrchestrator:
                                 by_id[item.knowledge_id] = item
                             # Retain previous context and add only within the configured bounds.
                             merged, size = [], 0
+                            limits = list(dict.fromkeys(previous.limits_reached + retrieval.limits_reached))
                             for item in by_id.values():
-                                if len(merged) >= self.max_items or size + len(item.content) > self.token_budget:
+                                if len(merged) >= self.max_items:
+                                    limits.append("max_items")
+                                    break
+                                if size + len(item.content) > self.token_budget:
+                                    limits.append("token_budget")
                                     break
                                 merged.append(item)
                                 size += len(item.content)
-                            active = retrieval.model_copy(update={"items": tuple(merged)})
+                            active = retrieval.model_copy(update={"items": tuple(merged),
+                                "limits_reached": tuple(dict.fromkeys(limits))})
                         else:
                             active = retrieval
                         board = current.model_copy(update={"stage": "retrieved",
@@ -139,9 +166,10 @@ class ProposedOrchestrator:
                         span.event("plan", {"decision": result.decision, "reason": result.reason,
                                             "correction_attempt": current.corrections_used})
                         if result.decision != Decision.PROCEED:
-                            board = board.model_copy(update={"stage": result.decision.value.lower()})
-                        elif any(_canonical_sql(result.sql) == _canonical_sql(old.sql)
-                                 for old in current.sql_candidates):
+                            board = board.model_copy(update={"stage": result.decision.value.lower(),
+                                                             "terminal_message": result.reason})
+                        elif current.feedback and any(_canonical_sql(result.sql) == _canonical_sql(old.sql)
+                                 for old in current.sql_candidates[prior_candidate_count:]):
                             board = board.model_copy(update={"stage": "failed:no_progress"})
                         else:
                             candidate = Candidate(candidate_id=uuid4(), sql=result.sql, reason=result.reason)
@@ -157,7 +185,8 @@ class ProposedOrchestrator:
                         outcome = await self.executor.execute(SqlRequest(run_id=context.run_id,
                             target=context.target, sql=candidate.sql,
                             timeout_seconds=context.profile.sql_timeout_seconds))
-                        execution = Execution(candidate_id=candidate.candidate_id, result_id=uuid4(), outcome=outcome)
+                        execution = Execution(candidate_id=candidate.candidate_id, result_id=uuid4(),
+                                              outcome=outcome, evidence_span_id=span.span_id)
                         board = current.model_copy(update={"stage": "executed",
                             "execution_outcomes": current.execution_outcomes + (execution,)})
                         stage = "persistence"
@@ -226,7 +255,8 @@ class ProposedOrchestrator:
                                 instruction=assessment.correction, missing_knowledge=assessment.missing_knowledge)
                             queue_correction(board, feedback)
                         elif assessment.verdict == Verdict.CLARIFY:
-                            board = board.model_copy(update={"stage": "clarify"})
+                            board = board.model_copy(update={"stage": "clarify",
+                                                             "terminal_message": assessment.reason})
                         else:
                             board = board.model_copy(update={"stage": "failed:cannot_resolve"})
                         await workflow_context.send_message(board)
@@ -237,7 +267,8 @@ class ProposedOrchestrator:
 
                     workflow = (WorkflowBuilder(start_executor=interpret, max_iterations=30)
                         .add_edge(interpret, retrieve, condition=lambda item: item.stage == "interpreted")
-                        .add_edge(interpret, finish, condition=lambda item: item.stage != "interpreted")
+                        .add_edge(interpret, plan, condition=lambda item: item.stage == "retrieved")
+                        .add_edge(interpret, finish, condition=lambda item: item.stage not in {"interpreted", "retrieved"})
                         .add_edge(retrieve, plan)
                         .add_edge(plan, execute, condition=lambda item: item.stage == "planned")
                         .add_edge(plan, finish, condition=lambda item: item.stage != "planned")

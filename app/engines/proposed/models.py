@@ -47,6 +47,7 @@ class Execution(Artifact):
     candidate_id: UUID
     result_id: UUID
     outcome: SqlOutcome
+    evidence_span_id: UUID | None = None
 
 
 class Verdict(StrEnum):
@@ -93,6 +94,7 @@ class ExecutionBoard(Artifact):
     original_question: str
     interactions: tuple[Interaction, ...] = ()
     stage: str = "created"
+    terminal_message: str | None = None
     intent_assessment: IntentAssessment | None = None
     retrieved_knowledge: tuple[RetrievalResult, ...] = ()
     active_knowledge_context: RetrievalResult | None = None
