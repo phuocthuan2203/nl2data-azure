@@ -20,3 +20,5 @@ Client được đóng sau khi chạy; không lưu credential trong file, log ho
 Microsoft hiện đề xuất `gremlinpython==3.4.13` và GraphSON v2 cho Cosmos Gremlin ([compatibility](https://learn.microsoft.com/en-us/azure/cosmos-db/gremlin/support)); dependency manifest thuộc WP-00 và chưa được thay đổi. Cần chủ sở hữu manifest kiểm thử và pin dependency, kể cả compatibility với Python hiện tại, trước khi dùng live. Cần E4 và quyền/chi phí được owner xác nhận; live acceptance phải xác nhận số lượng theo label, endpoint, constraint và mọi thuộc tính, cùng truy vấn graph/search thực.
 
 Kiểm tra resolver riêng với Python 3.13.14 cho `gremlinpython==3.4.13` chọn `aenum==2.2.6`, `isodate==0.7.2`, `six==1.17.0` và `tornado==5.1.1`. Thử cài vào virtualenv tạm thất bại khi build Tornado 5.1.1 với lỗi SSL module; vì vậy chưa xác nhận driver chạy được trong runtime này. Đây là bằng chứng build cục bộ, không khẳng định nguyên nhân gốc hay đề xuất tự đổi version/manifest.
+
+Một virtualenv tạm với Python 3.11.15 đã cài và import được driver và serializer v2. Đây chỉ là kiểm tra import; dự án yêu cầu Python 3.13 nên kết quả không xác nhận compatibility runtime dự án hoặc kết nối Cosmos.
