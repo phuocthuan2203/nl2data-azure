@@ -128,20 +128,15 @@ class ProposedOrchestrator:
                                         raise ValueError("Conflicting knowledge fixture")
                                     continue
                                 by_id[item.knowledge_id] = item
-                            # Retain previous context and add only within the configured bounds.
-                            merged, size = [], 0
                             limits = list(dict.fromkeys(previous.limits_reached + retrieval.limits_reached))
-                            for item in by_id.values():
-                                if len(merged) >= self.max_items:
-                                    limits.append("max_items")
-                                    break
-                                if size + len(item.content) > self.token_budget:
-                                    limits.append("token_budget")
-                                    break
-                                merged.append(item)
-                                size += len(item.content)
-                            active = retrieval.model_copy(update={"items": tuple(merged),
+                            active = retrieval.model_copy(update={"items": tuple(by_id.values()),
                                 "limits_reached": tuple(dict.fromkeys(limits))})
+                            # Do not truncate a dependency group or count characters as tokens.
+                            count_tokens = getattr(self.retriever, "count_tokens", len)
+                            encoded = json.dumps(active.model_dump(mode="json"), ensure_ascii=False,
+                                                 sort_keys=True, separators=(",", ":"))
+                            if len(active.items) > self.max_items or count_tokens(encoded) > self.token_budget:
+                                raise ValueError("Combined knowledge exceeds retrieval budget")
                         else:
                             active = retrieval
                         board = current.model_copy(update={"stage": "retrieved",

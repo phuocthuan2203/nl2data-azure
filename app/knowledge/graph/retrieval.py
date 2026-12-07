@@ -370,6 +370,7 @@ class EvidenceGraphRetriever:
 
     def __init__(self, retriever, recorder):
         self.retriever, self.recorder = retriever, recorder
+        self.count_tokens = retriever.count_tokens
 
     async def retrieve(self, request):
         return (await self.retrieve_detailed(request)).result
