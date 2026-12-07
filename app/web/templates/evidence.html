@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Evidence · NL2Data{% endblock %}
+{% block content %}
+<h1>Trace and usage</h1><p><a href="/runs/{{ evidence.run_id }}">Back to run</a></p>
+<h2>Trace spans</h2>
+{% for span in evidence.spans %}<details class="mb-2"><summary>{{ span.operation }} · {{ span.component }} · {{ span.status }}</summary><pre class="text-wrap">{{ span.model_dump_json(indent=2) }}</pre></details>{% else %}<p>No trace spans recorded.</p>{% endfor %}
+<h2>Usage and estimated cost</h2>
+{% for item in evidence.usage %}<details class="mb-2"><summary>{{ item.model }} · {{ item.status }} · estimated cost: {{ item.estimated_cost if item.estimated_cost is not none else 'unknown' }}</summary><pre class="text-wrap">{{ item.model_dump_json(indent=2) }}</pre></details>{% else %}<p>No usage recorded.</p>{% endfor %}
+{% endblock %}
