@@ -12,7 +12,7 @@ from app.contracts.models import ExecutionStatus, ResultRecord, RetrievalRequest
 from app.knowledge.context import default_count_tokens, knowledge_payload, knowledge_tokens
 
 from .models import (
-    Candidate, CorrectionFeedback, Decision, Execution, ExecutionBoard, ValidationRecord, Verdict,
+    Candidate, CorrectionFeedback, Decision, Execution, ExecutionBoard, Validation, ValidationRecord, Verdict,
 )
 
 
@@ -232,14 +232,31 @@ class ProposedOrchestrator:
                             rows.append(row)
                             size += row_size
                         preview["rows"] = rows
-                        assessment = await self.validator.run({**common,
+                        request = {**common,
                             "intent": current.intent_assessment.model_dump(mode="json"),
                             "schema": self.schema,
                             "knowledge": current.active_knowledge_context.model_dump(mode="json"),
                             "sql": candidate.sql, "execution": {
                                 "status": execution.outcome.status.value, "result": preview,
                                 "rows_included": len(preview["rows"]),
-                                "rows_omitted": result.row_count - len(preview["rows"])}})
+                                "rows_omitted": result.row_count - len(preview["rows"])}}
+                        if current.feedback:
+                            request["correction_context"] = {
+                                "attempt": current.corrections_used,
+                                "feedback": current.feedback.model_dump(mode="json"),
+                                "previous_validation": (
+                                    current.validation_records[-1].assessment.model_dump(mode="json")
+                                    if current.validation_records and any(
+                                        c.candidate_id == current.validation_records[-1].candidate_id
+                                        for c in current.sql_candidates[prior_candidate_count:]
+                                    ) else None
+                                ),
+                            }
+                        assessment = await self.validator.run(request)
+                        # Revalidate even custom validator implementations at the selection boundary.
+                        assessment = Validation.model_validate(assessment.model_dump(mode="json"))
+                        if assessment.verdict == Verdict.ACCEPT and not assessment.requirements:
+                            raise ValueError("ACCEPT requires semantic requirement assessments")
                         usage = getattr(self.validator, "last_usage", None)
                         record = ValidationRecord(candidate_id=candidate.candidate_id,
                             result_id=execution.result_id, assessment=assessment,

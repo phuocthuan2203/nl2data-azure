@@ -94,7 +94,8 @@ class Model:
                 verdict = "ACCEPT"
             result = Validation(verdict=verdict, reason="Which transactions?" if verdict == "CLARIFY" else "fixture",
                                 evidence="fixture", correction="Use sum" if verdict == "REVISE" else None,
-                                missing_knowledge=())
+                                missing_knowledge=(), requirements=({"requirement": "total amount",
+                    "status": "SUPPORTED", "evidence": "fixture"},))
         return result, None
 
 

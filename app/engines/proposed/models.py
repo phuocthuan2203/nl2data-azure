@@ -57,17 +57,38 @@ class Verdict(StrEnum):
     CANNOT_RESOLVE = "CANNOT_RESOLVE"
 
 
+class RequirementStatus(StrEnum):
+    SUPPORTED = "SUPPORTED"
+    UNMET = "UNMET"
+    CONTRADICTED = "CONTRADICTED"
+    MISSING_EVIDENCE = "MISSING_EVIDENCE"
+
+
+class SemanticRequirement(Artifact):
+    requirement: str = Field(min_length=1)
+    status: RequirementStatus
+    evidence: str = Field(min_length=1)
+
+
 class Validation(Artifact):
     verdict: Verdict
     reason: str = Field(min_length=1)
     evidence: str = Field(min_length=1)
     correction: str | None
     missing_knowledge: tuple[str, ...]
+    # Default allows historic boards to be read; new ACCEPTs are checked at the boundary.
+    requirements: tuple[SemanticRequirement, ...] = ()
 
     @model_validator(mode="after")
     def check_feedback(self):
         if self.verdict == Verdict.REVISE and not (self.correction and self.correction.strip()):
             raise ValueError("REVISE requires actionable correction")
+        if self.verdict == Verdict.ACCEPT and (
+            self.missing_knowledge or any(r.status != RequirementStatus.SUPPORTED for r in self.requirements)
+        ):
+            raise ValueError("ACCEPT requires supported requirements and no missing knowledge")
+        if any(not need.strip() for need in self.missing_knowledge):
+            raise ValueError("Missing knowledge needs must be specific and nonempty")
         return self
 
 
