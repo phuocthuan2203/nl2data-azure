@@ -249,6 +249,25 @@ def test_integrated_baseline_lifecycle():
                 None,
                 [1, 2],
             ]
+            original_save = store.save_result
+            saved = []
+
+            async def fail_after_save(record, **kwargs):
+                await original_save(record, **kwargs)
+                saved.append(record.result_id)
+                raise RuntimeError("injected persistence failure")
+
+            store.save_result = fail_after_save
+            try:
+                failed_delivery = await submit("schema")
+            finally:
+                store.save_result = original_save
+            assert failed_delivery.status == RunStatus.FAILED
+            assert failed_delivery.response is None
+            with pytest.raises(LookupError):
+                await manager.result("owner", failed_delivery.run_id)
+            persisted = await store.get_result("owner", failed_delivery.run_id, saved[0])
+            assert not persisted.is_delivered
             evidence = await manager.evidence("owner", resumed.run_id)
             assert len(evidence.usage) == 4
             assert {s.operation for s in evidence.spans} >= {

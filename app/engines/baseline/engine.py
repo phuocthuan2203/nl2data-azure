@@ -182,8 +182,7 @@ class BaselineEngine:
                 delivery = compose_result(
                     run_id=context.run_id, candidate_id=candidate_id, result=record
                 )
-                await self.store.save_result(record.model_copy(update={"is_delivered": True}))
-                span.event("delivery", {"result_id": str(result_id)})
+                span.event("delivery_pending", {"result_id": str(result_id)})
                 return EngineResult(
                     run_id=context.run_id,
                     status=RunStatus.COMPLETED,
