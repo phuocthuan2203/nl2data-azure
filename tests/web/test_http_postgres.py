@@ -63,7 +63,7 @@ def test_http_and_web_lifecycle():
 
     class Fixture:
         async def start(self, context):
-            if context.original_question == "clarify":
+            if context.original_question in {"clarify", "multi"}:
                 return EngineResult(
                     run_id=context.run_id,
                     status=RunStatus.WAITING,
@@ -88,6 +88,10 @@ def test_http_and_web_lifecycle():
 
         async def resume(self, context):
             assert context.interactions[-1].reply == "2024"
+            if context.original_question == "multi" and len(context.interactions) == 1:
+                return EngineResult(run_id=context.run_id, status=RunStatus.WAITING,
+                                    action=Action.CLARIFY,
+                                    response=ResponseContent(message="Which quarter?"))
             return await self.answer(context)
 
         async def answer(self, context):
@@ -196,7 +200,21 @@ def test_http_and_web_lifecycle():
             assert "104.50" in client.get(f"/runs/{run_id}?page=3").text
             assert "Next" in client.get(f"/runs/{run_id}").text
             assert "fixture" in client.get(f"/runs/{run_id}/evidence").text
-            assert len(client.get(f"/api/runs/{run_id}/evidence").json()["usage"]) == 1
+            evidence = client.get(f"/api/runs/{run_id}/evidence").json()
+            from app.contracts.models import EvidenceView
+            parsed = EvidenceView.model_validate(evidence)
+            assert parsed.run_id and parsed.owner_id == "alice"
+            legacy = {key: value for key, value in evidence.items()
+                      if key not in {"usage_summary", "durations"}}
+            assert EvidenceView.model_validate(legacy).usage_summary is None
+            assert len(evidence["usage"]) == 1
+            assert evidence["usage"][0]["embedding_input_items"] is None
+            assert evidence["usage_summary"]["unknown_kind_attempts"] == 1
+            assert evidence["usage_summary"]["input_tokens"] is None
+            assert evidence["durations"]["complete"] is True
+            assert abs(sum(evidence["durations"][key] for key in (
+                "processing_seconds", "clarification_wait_seconds", "queue_wait_seconds"))
+                - evidence["elapsed_seconds"]) < 0.001
             scalar = start(client, "scalar")
             wait(client, scalar, "COMPLETED")
             assert "0.50" in client.get(f"/runs/{scalar}").text
@@ -227,6 +245,18 @@ def test_http_and_web_lifecycle():
             with ThreadPoolExecutor(max_workers=2) as pool:
                 assert sorted(pool.map(lambda _: reply(), range(2))) == [202, 409]
             assert wait(client, clarification, "COMPLETED")["terminal_action"] == "ANSWER"
+            multi = start(client, "multi")
+            wait(client, multi, "WAITING")
+            for _ in range(2):
+                assert client.post(f"/api/runs/{multi}/clarifications",
+                                   json={"reply": "2024"}).status_code == 202
+                wait(client, multi, "WAITING" if _ == 0 else "COMPLETED")
+            evidence = client.get(f"/api/runs/{multi}/evidence").json()
+            assert evidence["durations"]["complete"] is True
+            assert abs(sum(evidence["durations"][key] for key in (
+                "processing_seconds", "clarification_wait_seconds", "queue_wait_seconds"))
+                - evidence["elapsed_seconds"]) < 0.001
+            assert all(span["operation"] != "run.transition" for span in evidence["spans"])
             refusal = start(client, "refuse")
             assert wait(client, refusal, "COMPLETED")["terminal_action"] == "REFUSE"
             assert "Cannot answer" in client.get(f"/runs/{refusal}").text

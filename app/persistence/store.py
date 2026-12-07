@@ -114,7 +114,7 @@ class Store:
             )
             if inserted is None:
                 existing = await session.get(UsageRow, record.invocation_id)
-                if existing is None or existing.data != data:
+                if existing is None or Usage.model_validate(existing.data) != record:
                     raise ValueError("invocation identity cannot be reused for different usage")
 
     async def save_engine_state(self, run_id: UUID, state: dict) -> None:

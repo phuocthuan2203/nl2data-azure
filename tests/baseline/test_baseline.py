@@ -285,3 +285,54 @@ def test_integrated_baseline_lifecycle():
             await db.dispose()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("status", [ExecutionStatus.SUCCESS, ExecutionStatus.EXECUTION_ERROR,
+                                    ExecutionStatus.TIMEOUT])
+def test_sql_span_records_outcomes(status):
+    from types import SimpleNamespace
+    from app.contracts.models import RetrievalResult
+    from app.application.public_evidence import public_span
+    from app.contracts.models import RunContext
+
+    class Store:
+        def __init__(self):
+            self.spans = {}
+            self.results = {}
+
+        async def save_span(self, span):
+            self.spans[span.span_id] = span
+
+        async def save_result(self, result):
+            self.results[result.result_id] = result
+
+    class Executor:
+        async def execute(self, request):
+            query = QueryResult(columns=(), rows=(), row_count=0, is_complete=True)
+            return SqlOutcome(status=status, result=query if status == ExecutionStatus.SUCCESS else None)
+
+    class Retriever:
+        async def retrieve(self, request):
+            return RetrievalResult(items=())
+
+    class Model:
+        async def invoke(self, request):
+            return SimpleNamespace(content='{"action":"answer","sql":"SELECT 1","message":null}')
+
+    store = Store()
+    ctx = RunContext(run_id=uuid4(), owner_id="owner", engine="baseline", target="financial",
+        original_question="question", profile=ExecutionProfile(name="fixture", version="1",
+        model="fixture", max_clarification_turns=2, max_correction_attempts=2,
+        sql_timeout_seconds=1, processing_timeout_seconds=2, knowledge_version="1",
+        data_version="1", prompt_version="1"))
+    engine = BaselineEngine(store=store, model_factory=lambda _: Model(),
+        retriever_factory=lambda _: Retriever(), executor=Executor(),
+        schema_by_target={"financial": "CREATE TABLE example (id integer)"})
+    asyncio.run(engine.start(ctx))
+    measured = next(s for s in store.spans.values() if s.operation == "sql.execute")
+    assert measured.started_at <= measured.ended_at
+    assert measured.events[0].payload["status"] == status.value
+    result = next(iter(store.results.values()))
+    assert measured.attributes["candidate_id"] == str(result.candidate_id)
+    assert measured.attributes["result_id"] == str(result.result_id)
+    assert public_span(measured).events[0].payload["status"] == status.value

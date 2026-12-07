@@ -188,6 +188,7 @@ class AzureModels:
                               span_id=span.span_id, model=model, deployment=deployment,
                               status="error" if error else "success",
                               request_id=getattr(raw, "_request_id", None),
+                              embedding_input_items=len(body["input"]) if attrs["kind"] == "embedding" else None,
                               input_tokens=input_tokens, output_tokens=output_tokens,
                               cached_tokens=cached_tokens, estimated_cost=cost,
                               pricing_version=pricing.version if cost is not None else None,

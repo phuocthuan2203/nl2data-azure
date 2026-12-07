@@ -16,7 +16,7 @@ EVENT_FIELDS = {
     "decision_validation": {"error_types", "action", "sql_present", "message_present"},
 }
 ATTRIBUTES = {"target", "knowledge_version", "kind", "model_version", "implementation_version",
-              "prompt_id", "prompt_version", "result_id"}
+              "prompt_id", "prompt_version", "result_id", "candidate_id"}
 
 
 def public_span(span):
