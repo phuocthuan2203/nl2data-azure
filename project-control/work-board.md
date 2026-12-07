@@ -13,20 +13,20 @@ Chỉ phiên điều phối hoặc tích hợp được chỉ định cập nh�
 
 ## Triển khai P5
 
-Ready cho phép bắt đầu phần độc lập, không khẳng định live integration đã sẵn sàng. Chưa xác minh E1–E7; evaluator chỉ được dùng tài sản riêng sau E6. Assignment WP-00 đã thực hiện trên `develop`.
+Ready cho phép bắt đầu phần độc lập, không khẳng định live integration đã sẵn sàng. Chưa xác minh E1–E7; evaluator chỉ được dùng tài sản riêng sau E6. Wave 1 đã tích hợp vào `develop`; Verified ghi nhận kiểm thử local, chưa thay thế acceptance tích hợp hoặc live.
 
 | Work Item | Trạng thái | Worker | Branch / workspace | Bằng chứng | Blocker hoặc kiểm chứng còn lại |
 |---|---|---|---|---|---|
 | WP-00.1 | Done | P4.5-P4.6-WP00 | develop | `48b81d9`; Python 3.13.14, `uv sync --locked`, smoke cục bộ thành công. | Không cần Azure. |
 | WP-00.2 | Done | P4.5-P4.6-WP00 | develop | `6c6def4`; 6 contract tests, Ruff; contract `1.0.0` trong `app/contracts/`. | Consumer và adapter thật kiểm chứng tại WP tương ứng; không cần Azure cho WP-00. |
-| WP-01.1 | Ready | — | — | — | Start: WP-00.2 đã hoàn tất; tích hợp: —. Kiểm chứng E/live theo kế hoạch. |
-| WP-01.2 | Ready | — | — | — | Start: WP-00.2 đã hoàn tất; tích hợp: WP-01.1. Kiểm chứng E/live theo kế hoạch. |
-| WP-02.1 | Ready | — | — | — | Start: WP-00.2 đã hoàn tất; tích hợp: —. Kiểm chứng E/live theo kế hoạch. |
-| WP-02.2 | Ready | — | — | — | Start: WP-00.2 đã hoàn tất; tích hợp: WP-01.1, WP-02.1. Kiểm chứng E/live theo kế hoạch. |
-| WP-03.1 | Ready | — | — | — | Start: WP-00.1 đã hoàn tất; tích hợp: —. Kiểm chứng E/live theo kế hoạch. |
-| WP-03.2 | Ready | — | — | — | Start: WP-00.2 đã hoàn tất; tích hợp: WP-03.1. Kiểm chứng E/live theo kế hoạch. |
-| WP-04.1 | Ready | — | — | — | Start: WP-00.1 đã hoàn tất; tích hợp: —. Kiểm chứng E/live theo kế hoạch. |
-| WP-04.2 | Pending | — | — | — | Chờ Start: WP-00.2, WP-04.1; tích hợp: WP-02.1. Kiểm chứng E/live theo kế hoạch. |
+| WP-01.1 | Verified | W1-INTEGRATION | develop | Persistence tích hợp; migration, typed round-trip và recorder trên PostgreSQL local đạt. | Chưa xác nhận live Azure. |
+| WP-01.2 | Verified | W1-INTEGRATION | develop | Run Manager tích hợp; lifecycle, concurrency, recovery trên PostgreSQL local đạt. | Chưa xác nhận mạng/recovery Azure và consumer thật. |
+| WP-02.1 | Verified | W1-INTEGRATION | develop | Adapter tích hợp; test fake và handoff worker ghi smoke model/embedding thật. | Cần acceptance trong đường runtime tích hợp; không suy Azure từ fixture. |
+| WP-02.2 | Verified | W1-INTEGRATION | develop | Recorder và Store tích hợp; span/usage, idempotency và lỗi persistence kiểm tra PostgreSQL local. | Cần FT-10 trong runtime live và consumer thật. |
+| WP-03.1 | Verified | W1-INTEGRATION | develop | Snapshot local đã kiểm 8 bảng, 1.079.680 dòng và hash; role runtime riêng. | Azure provisioning/import và kiểm chứng live ngoài assignment. |
+| WP-03.2 | Verified | W1-INTEGRATION | develop | SQL Executor tích hợp; test PostgreSQL thật trên snapshot local đạt. | Cần kiểm chứng Azure và tích hợp runtime live. |
+| WP-04.1 | Verified | W1-INTEGRATION | develop | Projection 79 K-ID, hash và fixture test tích hợp local. | Cần đối chiếu acceptance KT-01–02 đầy đủ với projection graph. |
+| WP-04.2 | Verified | W1-INTEGRATION | develop | Search fixture nối AzureModels và evidence PostgreSQL local. | Chờ ingest/query live, quyền E2/E3/E5 và xác nhận model/index. |
 | WP-05.1 | Ready | — | — | — | Start: WP-00.2 đã hoàn tất; tích hợp: WP-02.1, WP-03.2, WP-04.2. Kiểm chứng E/live theo kế hoạch. |
 | WP-05.2 | Pending | — | — | — | Chờ Start: WP-00.2, WP-05.1; tích hợp: WP-01.2, WP-02.2. Kiểm chứng E/live theo kế hoạch. |
 | WP-06.1 | Pending | — | — | — | Chờ Start: WP-00.1, WP-04.1; tích hợp: —. Kiểm chứng E/live theo kế hoạch. |

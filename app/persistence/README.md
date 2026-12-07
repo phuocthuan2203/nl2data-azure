@@ -17,3 +17,5 @@ Cấp một PostgreSQL test **riêng**, database tên `wp01_test`; kiểm thử 
 Live PostgreSQL Azure, network, identity và tích hợp engine/recorder/HTTP thực thuộc các mốc tích hợp tương ứng; fixture và kiểm thử local không chứng minh các điều kiện đó.
 
 Bằng chứng local tại nhánh WP-01: PostgreSQL 16, `pytest -q` đạt 14 test và Ruff không báo lỗi. Bộ test bao gồm so sánh schema sau migration với metadata, typed round-trip, liên kết evidence, owner, queue, timeout, năm worker, clarification, failure và restart. Kiểm thử chỉ dùng fixture tổng hợp.
+
+`save_usage` chấp nhận ghi lại cùng invocation với nội dung giống hệt, kể cả concurrent retry; tái sử dụng invocation ID cho nội dung khác bị từ chối. Span và usage vẫn bị ràng buộc cùng run trong PostgreSQL.

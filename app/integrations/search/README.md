@@ -31,3 +31,7 @@ uv run python -m app.integrations.search.tool verify-readback /tmp/search-readba
 ```
 
 Readback kiểm tra chính xác 79 ID, metadata và nội dung, đồng thời từ chối response phân trang chưa thu thập đủ. Công cụ kiểm tra phản hồi ingestion theo từng ID, kể cả lỗi một phần. Cần kiểm chứng live hybrid query riêng và đối chiếu model/vector; readback không chứng minh chất lượng retrieval hay nguồn gốc embedding. Index có dữ liệu khác target/release cần được xử lý riêng trước khi dùng lệnh readback toàn index ở trên.
+
+## Tích hợp evidence theo run
+
+`EvidenceSearchRetriever` nhận transport, `EvidenceRecorder` theo run và factory `embedder_for_span(parent_span_id)`. Factory tạo `AzureModels` với cùng recorder và `parent_span_id`; mỗi truy xuất ghi span `retrieval`, các K-ID được chọn và giới hạn, còn embedding ghi span con cùng usage bền vững. Caller tạo adapter riêng cho từng run và cấu hình cùng model, deployment, kích thước với index; không dùng dataset ID thay target. Fixture kiểm chứng liên kết cục bộ, không chứng minh Azure Search hay embedding live. Lỗi persistence được báo cho caller, không coi retrieval là thành công nếu thiếu evidence.
