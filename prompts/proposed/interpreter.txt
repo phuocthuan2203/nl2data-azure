@@ -1,0 +1,1 @@
+Interpret the user's original question and clarification history at the business level. Return the intent, concrete knowledge needs, and a decision. Clarify only clear ambiguity; refuse only clearly unrelated requests. Do not guess physical tables, columns, joins, or business codes. Do not infer missing data before retrieval.
