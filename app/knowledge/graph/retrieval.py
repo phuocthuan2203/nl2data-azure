@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections import deque
 from itertools import chain
 from dataclasses import dataclass
 
@@ -31,6 +32,8 @@ class RetrievalConfig:
 
 @dataclass(frozen=True)
 class DetailedRetrieval:
+    target: str
+    version: str
     result: RetrievalResult
     seed_evidence: tuple[dict, ...]
     paths: tuple[dict, ...]
@@ -46,12 +49,15 @@ class GraphRetriever:
     async def retrieve(self, request):
         return (await self.retrieve_detailed(request)).result
 
-    async def retrieve_detailed(self, request):
+    async def retrieve_detailed(self, request, previous=None):
         if (request.target, request.knowledge_version) != (self.graph.target, self.graph.version):
             raise ValueError("Graph target or release mismatch")
+        if previous is not None and (previous.target, previous.version) != (request.target, request.knowledge_version):
+            raise ValueError("Retrieval history scope mismatch")
         cfg = self.config
         scope = f"{request.target}:{request.knowledge_version}"
         needs = request.needs or (request.question,)
+        search_words = {word for word in re.findall(r"[a-z0-9]+", " ".join((request.question, *needs)).lower()) if len(word) >= 4 and word not in {"what", "which", "that", "with", "from", "show", "need", "original", "question"}}
         evidence, queries, limits, missing, results = [], [], [], [], []
         for need in needs:
             search_request = request.model_copy(update={
@@ -83,12 +89,28 @@ class GraphRetriever:
                 if item.knowledge_id not in seen_seeds:
                     seeds.append(item)
                     seen_seeds.add(item.knowledge_id)
+        if previous is not None:
+            reused = []
+            for (_, _, key), occurrences in previous.by_identity().items():
+                if key in seen_seeds:
+                    continue
+                statement = json.loads(occurrences[0].content)["statement"]
+                words = set(re.findall(r"[a-z0-9]+", statement.lower()))
+                if len(words & search_words) < 2:
+                    continue
+                if len(seeds) >= cfg.total_seeds:
+                    limits.append("total_seeds")
+                    break
+                seeds.append(KnowledgeItem(knowledge_id=key, content="", rank=1, provenance=""))
+                seen_seeds.add(key)
+                reused.append(key)
+            evidence.append({"need": "history_reuse", "queries": [], "candidates": [], "selected_seeds": reused})
         # Search similarity is not evidence that a need has been fully satisfied.
         missing.extend(f"coverage_unverified:{need}" for need in needs)
         cache, edges_cache, traversal_cache, calls = {}, {}, {}, 0
         paths = []
+        schema_steps = 0
         expansion_paths, pending = {}, []
-        search_words = {word for word in re.findall(r"[a-z0-9]+", " ".join((request.question, *needs)).lower()) if len(word) >= 4 and word not in {"what", "which", "that", "with", "from", "show", "need", "original", "question"}}
 
         async def get(identifier):
             nonlocal calls
@@ -126,63 +148,113 @@ class GraphRetriever:
                 edges_cache[identifier] = rows
             return edges_cache[identifier]
 
+        async def walk_schema(seed_key, start, initial_path):
+            # Follow only FK/PK columns when crossing a table; never enumerate
+            # unrelated columns as context or infer a business relationship.
+            nonlocal schema_steps
+            queue = deque([(start, initial_path, frozenset({start}))])
+            while queue:
+                if schema_steps >= cfg.graph_calls:
+                    raise Limit("schema_walk_budget")
+                schema_steps += 1
+                current, path, visited = queue.popleft()
+                if len(path) >= cfg.depth:
+                    continue
+                node = await get(current)
+                if node is None:
+                    raise ValueError("Missing schema vertex")
+                traversals = (("REFERENCES", "out"), ("REFERENCES", "in"), ("HAS_COLUMN", "in")) if node["label"] == "Column" else (("HAS_COLUMN", "out"),) if node["label"] == "Table" else ()
+                structural_columns = set()
+                if node["label"] == "Table":
+                    for constraint in node["properties"]["constraints"]:
+                        if constraint["constraint_type"] in {"PRIMARY KEY", "FOREIGN KEY"}:
+                            structural_columns.update(constraint["columns"])
+                for label, direction in traversals:
+                    found, more = await traverse(current, label, direction, cfg.edges_per_node)
+                    if more:
+                        limits.append("schema_edge_budget")
+                        continue
+                    for edge in found:
+                        next_id = edge["target"] if direction == "out" else edge["source"]
+                        if next_id in visited:
+                            continue
+                        if node["label"] == "Table" and next_id.rsplit(".", 1)[-1] not in structural_columns:
+                            continue
+                        step = {"source": edge["source"], "relation": label, "target": edge["target"], "direction": direction}
+                        if label == "REFERENCES":
+                            step.update(constraint=edge["properties"]["constraint"], position=edge["properties"]["position"])
+                        next_path = path + [step]
+                        if label == "REFERENCES":
+                            paths.append({"seed": seed_key, "path": next_path})
+                        queue.append((next_id, next_path, visited | {next_id}))
+
         selected = {}
         selected_paths = []
+        selected_groups = []
         tokens = 0
-        candidates = (KnowledgeItem(knowledge_id=key, content="", rank=1, provenance="") for key in pending)
-        for seed in chain(seeds, candidates):
+        candidates = ((KnowledgeItem(knowledge_id=key, content="", rank=1, provenance=""), False) for key in pending)
+        phases = chain(((seed, False) for seed in seeds), ((seed, True) for seed in seeds), candidates)
+        for seed, expand in phases:
             identifier = f"{scope}:KnowledgeUnit:{seed.knowledge_id}"
-            closure, closure_paths, visiting, omitted = {}, [], set(), []
+            if not expand:
+                closure, closure_paths, visiting, omitted = {}, [], set(), []
 
-            async def visit(node_id, path):
-                if node_id in closure or node_id in selected:
-                    return
-                if node_id in visiting:
-                    raise ValueError("Cycle in dependency graph")
-                node = await get(node_id)
-                if node is None or node["label"] != "KnowledgeUnit":
-                    raise Limit(f"missing_graph_vertex:{node_id}")
-                visiting.add(node_id)
-                props = node["properties"]
-                if node_id != f'{scope}:KnowledgeUnit:{props["knowledge_id"]}':
-                    raise ValueError("Knowledge identity mismatch")
-                dependencies = await edges(node_id)
-                actual = {edge["target"].rsplit(":", 1)[-1]: edge["properties"]["role"] for edge in dependencies}
-                expected = {dep["knowledge_id"]: dep["role"] for dep in props["content"]["dependencies"]}
-                if len(actual) != len(dependencies) or actual != expected:
-                    raise Limit(f"dependency_mismatch:{props['knowledge_id']}")
-                overview = props["content"]["classification"] == "authoritative entity definition / schema-enforced primary-key grain"
-                for edge in dependencies:
-                    role = edge["properties"]["role"]
-                    target_id = edge["target"]
-                    target_key = target_id.rsplit(":", 1)[-1]
-                    if overview and role != "scope limitation only" and target_key not in seen_seeds:
-                        omitted.append(f"overview_dependency_not_selected:{props['knowledge_id']}:{target_key}")
-                        continue
-                    next_path = path + [{"source": node_id, "relation": "DEPENDS_ON", "target": target_id, "role": role}]
-                    await visit(target_id, next_path)
-                    closure_paths.append({"seed": seed.knowledge_id, "path": next_path})
-                visiting.remove(node_id)
-                closure[node_id] = node
+                async def visit(node_id, path):
+                    if node_id in closure or node_id in selected:
+                        return
+                    if node_id in visiting:
+                        raise ValueError("Cycle in dependency graph")
+                    node = await get(node_id)
+                    if node is None or node["label"] != "KnowledgeUnit":
+                        raise Limit(f"missing_graph_vertex:{node_id}")
+                    visiting.add(node_id)
+                    props = node["properties"]
+                    if node_id != f'{scope}:KnowledgeUnit:{props["knowledge_id"]}':
+                        raise ValueError("Knowledge identity mismatch")
+                    dependencies = await edges(node_id)
+                    actual = {edge["target"].rsplit(":", 1)[-1]: edge["properties"]["role"] for edge in dependencies}
+                    expected = {dep["knowledge_id"]: dep["role"] for dep in props["content"]["dependencies"]}
+                    if len(actual) != len(dependencies) or actual != expected:
+                        raise Limit(f"dependency_mismatch:{props['knowledge_id']}")
+                    overview = props["content"]["classification"] == "authoritative entity definition / schema-enforced primary-key grain"
+                    for edge in dependencies:
+                        role = edge["properties"]["role"]
+                        target_id = edge["target"]
+                        target_key = target_id.rsplit(":", 1)[-1]
+                        if overview and role != "scope limitation only" and target_key not in seen_seeds:
+                            omitted.append(f"overview_dependency_not_selected:{props['knowledge_id']}:{target_key}")
+                            continue
+                        next_path = path + [{"source": node_id, "relation": "DEPENDS_ON", "target": target_id, "role": role}]
+                        await visit(target_id, next_path)
+                        closure_paths.append({"seed": seed.knowledge_id, "path": next_path})
+                    visiting.remove(node_id)
+                    closure[node_id] = node
 
-            try:
-                await visit(identifier, [])
-                combined = {**selected, **closure}
-                if len(combined) > min(request.max_items, cfg.items):
-                    raise Limit("context_item_budget")
-                rendered = _render(combined, edges_cache)
-                cost = self.count_tokens(rendered)
-                if isinstance(cost, bool) or not isinstance(cost, int) or cost < 0:
-                    raise ValueError("Invalid token count")
-                if cost > request.token_budget:
-                    raise Limit("context_token_budget")
-                selected, tokens = combined, cost
-                selected_paths.extend(closure_paths)
-                missing.extend(omitted)
-                paths.append({"seed": seed.knowledge_id, "path": expansion_paths.get(seed.knowledge_id, [])})
-            except Limit as error:
-                limits.append(str(error))
-                missing.append(f"incomplete_seed:{seed.knowledge_id}:{error}")
+                try:
+                    await visit(identifier, [])
+                    combined = {**selected, **closure}
+                    if len(combined) > min(request.max_items, cfg.items):
+                        raise Limit("context_item_budget")
+                    rendered = _render(combined, edges_cache)
+                    cost = self.count_tokens(rendered)
+                    if isinstance(cost, bool) or not isinstance(cost, int) or cost < 0:
+                        raise ValueError("Invalid token count")
+                    if cost > request.token_budget:
+                        raise Limit("context_token_budget")
+                    added = tuple(key for key in closure if key not in selected)
+                    if added:
+                        selected_groups.append((seed.knowledge_id, added))
+                    selected, tokens = combined, cost
+                    selected_paths.extend(closure_paths)
+                    missing.extend(omitted)
+                    paths.append({"seed": seed.knowledge_id, "path": expansion_paths.get(seed.knowledge_id, [])})
+                except Limit as error:
+                    limits.append(str(error))
+                    missing.append(f"incomplete_seed:{seed.knowledge_id}:{error}")
+                    continue
+
+                continue
+            if identifier not in selected:
                 continue
 
             # Shared columns yield candidates, never semantic relationships. Only
@@ -211,6 +283,8 @@ class GraphRetriever:
                     paths.append({"seed": seed.knowledge_id, "path": mapping_path})
                     if cfg.depth < 2:
                         continue
+                    if cfg.depth > 2:
+                        await walk_schema(seed.knowledge_id, column, mapping_path)
                     reverse, more = await traverse(column, "USES_COLUMN", "in", cfg.hub_limit)
                     if more:
                         limits.append(f"shared_column_hub:{name}")
@@ -242,10 +316,28 @@ class GraphRetriever:
                 limits.append(str(error))
                 missing.append(f"expansion_incomplete:{seed.knowledge_id}:{error}")
         paths.extend(selected_paths)
-        items = _items(selected, edges_cache)
-        result = RetrievalResult(items=tuple(items), queries=tuple(queries), limits_reached=tuple(dict.fromkeys(limits + missing)))
+        while True:
+            result = RetrievalResult(items=tuple(_items(selected, edges_cache)), queries=tuple(queries), limits_reached=tuple(dict.fromkeys(limits + missing)))
+            tokens = self.count_tokens(_json(result.model_dump(mode="json")))
+            if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
+                raise ValueError("Invalid token count")
+            if tokens <= request.token_budget:
+                break
+            if not selected_groups:
+                missing.append("context_metadata_exceeds_token_budget")
+                limits.append("context_metadata_exceeds_token_budget")
+                result = RetrievalResult(items=(), queries=tuple(queries), limits_reached=tuple(dict.fromkeys(limits + missing)))
+                tokens = self.count_tokens(_json(result.model_dump(mode="json")))
+                break
+            seed_key, added = selected_groups.pop()
+            for key in added:
+                selected.pop(key)
+            limits.append("context_token_budget")
+            missing.append(f"incomplete_seed:{seed_key}:context_token_budget")
+        selected_keys = {node["properties"]["knowledge_id"] for node in selected.values()}
+        paths = [path for path in paths if path["seed"] in selected_keys]
         provenance = {node["properties"]["knowledge_id"]: node["properties"]["provenance"] for node in selected.values()}
-        return DetailedRetrieval(result, tuple(evidence), tuple(paths), tuple(missing), tokens, provenance)
+        return DetailedRetrieval(request.target, request.knowledge_version, result, tuple(evidence), tuple(paths), tuple(missing), tokens, provenance)
 
 
 class Limit(Exception):
@@ -271,3 +363,24 @@ def _items(selected, edges_cache):
 
 def _render(selected, edges_cache):
     return _json([item.model_dump(mode="json") for item in _items(selected, edges_cache)])
+
+
+class EvidenceGraphRetriever:
+    """Record complete retrieval decisions in a run-scoped evidence span."""
+
+    def __init__(self, retriever, recorder):
+        self.retriever, self.recorder = retriever, recorder
+
+    async def retrieve(self, request):
+        async with self.recorder.span("graph_retrieval", attributes={"target": request.target, "knowledge_version": request.knowledge_version}) as span:
+            detailed = await self.retriever.retrieve_detailed(request)
+            span.event("graph_retrieval", {
+                "queries": list(detailed.result.queries),
+                "seed_evidence": list(detailed.seed_evidence),
+                "paths": list(detailed.paths),
+                "missing": list(detailed.missing),
+                "limits": list(detailed.result.limits_reached),
+                "selected_ids": [item.knowledge_id for item in detailed.result.items],
+                "context_tokens": detailed.tokens,
+            })
+            return detailed.result

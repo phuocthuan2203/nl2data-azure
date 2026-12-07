@@ -134,3 +134,109 @@ def test_real_tokenizer_fits_required_chain_and_keeps_full_provenance():
         assert "authoritative_provenance" in result.provenance["K060"]
         assert json.loads(next(item.provenance for item in result.result.items if item.knowledge_id == "K060"))["knowledge_id"] == "K060"
     asyncio.run(run())
+
+
+def test_search_seeds_take_priority_over_schema_expansion():
+    class SearchByNeed:
+        async def retrieve(self, query):
+            key = "K015" if "first need" in query.question else "K002"
+            item = KnowledgeItem(knowledge_id=key, content="seed", rank=1, provenance="fixture")
+            return RetrievalResult(items=(item,), queries=(query.question,))
+
+    async def run():
+        retriever = GraphRetriever(SearchByNeed(), MemoryGraph(project()), lambda _: 1, RetrievalConfig(graph_calls=6))
+        result = await retriever.retrieve_detailed(request(question="account district", needs=("first need", "second need")))
+        assert {item.knowledge_id for item in result.result.items} >= {"K015", "K002"}
+        assert "graph_call_budget" in result.result.limits_reached
+        assert not any(reason.startswith("incomplete_seed:K002") for reason in result.missing)
+    asyncio.run(run())
+
+
+def test_multi_hop_schema_path_through_disposition_to_account():
+    async def run():
+        config = RetrievalConfig(depth=5)
+        retriever = GraphRetriever(Search(["K023"]), MemoryGraph(project()), lambda _: 1, config)
+        result = await retriever.retrieve_detailed(request(question="client disp account", needs=("client disp account",)))
+        for path in result.paths:
+            constraints = [step["constraint"]["constraint_name"] for step in path["path"] if step["relation"] == "REFERENCES"]
+            if "disp_client_id_fkey" in constraints and "disp_account_id_fkey" in constraints:
+                assert len(path["path"]) <= 5
+                break
+        else:
+            pytest.fail("Missing client-disp-account path")
+    asyncio.run(run())
+
+
+def test_history_preserves_occurrences_scope_and_latest_active_context():
+    from app.knowledge.graph.history import RetrievalHistory
+
+    async def run():
+        retriever = GraphRetriever(Search(["K060"]), MemoryGraph(project()), lambda _: 1)
+        first = await retriever.retrieve_detailed(request())
+        second = await retriever.retrieve_detailed(request(question="clarified", needs=("direction",)))
+        initial = RetrievalHistory("financial", "i1-financial-v1")
+        prior = initial.append("financial", "i1-financial-v1", first)
+        history = prior.append("financial", "i1-financial-v1", second)
+        assert initial.active is None and prior.context_version == 1 and history.context_version == 2
+        assert history.active == second.result
+        assert len(history.by_identity()[("financial", "i1-financial-v1", "K060")]) == 2
+        with pytest.raises(ValueError, match="scope mismatch"):
+            history.append("other", "i1-financial-v1", first)
+    asyncio.run(run())
+
+
+def test_evidence_wrapper_records_paths_and_missing_for_run():
+    from uuid import uuid4
+
+    from app.knowledge.graph.retrieval import EvidenceGraphRetriever
+    from app.observability.recorder import EvidenceRecorder
+
+    class Persistence:
+        def __init__(self):
+            self.spans = []
+
+        async def save_span(self, span):
+            self.spans.append(span)
+
+    async def run():
+        persistence = Persistence()
+        recorder = EvidenceRecorder(persistence, uuid4())
+        retriever = GraphRetriever(Search(["K060"]), MemoryGraph(project()), lambda _: 1)
+        result = await EvidenceGraphRetriever(retriever, recorder).retrieve(request())
+        saved = persistence.spans[-1]
+        assert saved.status == "success" and saved.run_id == recorder.run_id
+        payload = saved.events[0].payload
+        assert set(payload["selected_ids"]) == {"K060", "K012", "K002"}
+        assert payload["paths"] and payload["missing"] and payload["seed_evidence"]
+        assert result.items
+    asyncio.run(run())
+
+
+def test_history_reuse_revalidates_against_current_graph():
+    from app.knowledge.graph.history import RetrievalHistory
+
+    async def run():
+        graph = MemoryGraph(project())
+        initial = GraphRetriever(Search(["K015"]), graph, lambda _: 1)
+        history = RetrievalHistory("financial", "i1-financial-v1")
+        history = await history.retrieve_next(initial, request(question="account district", needs=("account district",)))
+        later = GraphRetriever(Search([]), graph, lambda _: 1)
+        history = await history.retrieve_next(later, request(question="account district", needs=("account district",)))
+        assert "K015" in {item.knowledge_id for item in history.active.items}
+        assert any(entry["need"] == "history_reuse" and "K015" in entry["selected_seeds"] for entry in history.records[-1].seed_evidence)
+        assert len(history.by_identity()[("financial", "i1-financial-v1", "K015")]) == 2
+    asyncio.run(run())
+
+
+def test_budget_accounts_for_complete_shared_result_metadata():
+    async def run():
+        retriever = GraphRetriever(Search(["K060"]), MemoryGraph(project()), len)
+        full = await retriever.retrieve_detailed(request(token_budget=100000))
+        serialized_items = json.dumps([item.model_dump(mode="json") for item in full.result.items], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        limited = await retriever.retrieve_detailed(request(token_budget=len(serialized_items) + 1))
+        encoded = json.dumps(limited.result.model_dump(mode="json"), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        assert limited.tokens == len(encoded)
+        assert limited.tokens <= len(serialized_items) + 1
+        assert not limited.result.items
+        assert "context_token_budget" in limited.result.limits_reached
+    asyncio.run(run())

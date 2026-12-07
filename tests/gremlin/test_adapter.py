@@ -117,3 +117,36 @@ def test_bounded_gremlin_traversal():
         with pytest.raises(ValueError, match="scope"):
             await traversal.get("other:wrong:KnowledgeUnit:K060")
     asyncio.run(check())
+
+
+def test_search_and_gremlin_adapters_execute_retrieval_together():
+    from uuid import uuid4
+
+    from app.contracts.models import Interaction, RetrievalRequest
+    from app.integrations.search.adapter import AzureSearchRetriever
+    from app.knowledge.documents.projection import project as document_projection
+    from app.knowledge.graph.retrieval import GraphRetriever
+
+    class SearchTransport:
+        def __init__(self):
+            self.bodies = []
+
+        async def search(self, body):
+            self.bodies.append(body)
+            doc = next(doc for doc in document_projection() if doc["id"] == "K060")
+            return {"value": [{**doc, "embedding_model": "text-embedding-3-small", "@search.score": 1.0}]}
+
+    async def check():
+        graph, transport = project(), FixtureTransport()
+        await CosmosGremlinGraph(transport, graph["target"], graph["version"]).ingest(graph)
+        search_transport = SearchTransport()
+        search = AzureSearchRetriever(search_transport, None, uuid4(), lambda _: 1, mode="lexical")
+        retrieval = GraphRetriever(search, CosmosTraversal(transport, graph["target"], graph["version"]), lambda _: 1)
+        request = RetrievalRequest(question="transaction direction", history=(Interaction(clarification="Which?", reply="withdrawal"),), target="financial", knowledge_version="i1-financial-v1", needs=("outgoing transaction",), max_items=12, token_budget=4000)
+        result = await retrieval.retrieve_detailed(request)
+        assert {item.knowledge_id for item in result.result.items} == {"K060", "K012", "K002"}
+        assert "transaction direction" in search_transport.bodies[0]["search"]
+        assert "outgoing transaction" in search_transport.bodies[0]["search"]
+        assert "withdrawal" in search_transport.bodies[0]["search"]
+        assert any(len(path["path"]) == 2 and path["path"][-1]["target"].endswith(":K002") for path in result.paths)
+    asyncio.run(check())
