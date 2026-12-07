@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy import select, text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.contracts.models import (
     Action,
@@ -56,6 +57,9 @@ class RunManager:
         self.admission = asyncio.Lock()
         self._lease = None
         self._worker_error: BaseException | None = None
+        self._admissions: set[asyncio.Task] = set()
+        self._closing = False
+        self._lease_monitor: asyncio.Task | None = None
 
     async def open(self) -> None:
         """Recover durable state before accepting requests; invoke once per process."""
@@ -67,6 +71,7 @@ class RunManager:
             acquired = await self._lease.scalar(text("SELECT pg_try_advisory_lock(574506839124)"))
             if not acquired:
                 raise RuntimeError("another run manager owns this database")
+            await self._lease.commit()
             await self._recover()
         except BaseException:
             if acquired:
@@ -75,6 +80,8 @@ class RunManager:
             self._lease = None
             raise
         self._worker_error = None
+        self._closing = False
+        self._lease_monitor = asyncio.create_task(self._monitor_lease())
         self.workers = [asyncio.create_task(self._worker()) for _ in range(self.concurrency)]
         for worker in self.workers:
             worker.add_done_callback(self._worker_finished)
@@ -106,34 +113,70 @@ class RunManager:
         for run_id in queued:
             self.queue.put_nowait(run_id)
 
-    def _worker_finished(self, worker: asyncio.Task) -> None:
-        if worker.cancelled():
+    def _fail(self, error: BaseException) -> None:
+        if self._worker_error is not None:
             return
-        error = worker.exception()
-        if error is not None:
-            self._worker_error = error
-            logger.error(
-                "Run worker stopped (%s); durable recovery is required", type(error).__name__
-            )
-            for other in self.workers:
-                if other is not worker:
-                    other.cancel()
+        self._worker_error = error
+        logger.error("Run manager stopped (%s); durable recovery is required", type(error).__name__)
+        for worker in self.workers:
+            worker.cancel()
+
+    def _worker_finished(self, worker: asyncio.Task) -> None:
+        if not worker.cancelled() and worker.exception() is not None:
+            self._fail(worker.exception())
+
+    async def _monitor_lease(self) -> None:
+        try:
+            while True:
+                await asyncio.sleep(0.2)
+                await self._lease.execute(text("SELECT 1"))
+                await self._lease.commit()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            self._fail(exc)
 
     async def close(self) -> None:
+        self._closing = True
+        if self._admissions:
+            await asyncio.gather(*tuple(self._admissions), return_exceptions=True)
+        if self._lease_monitor is not None:
+            self._lease_monitor.cancel()
+            await asyncio.gather(self._lease_monitor, return_exceptions=True)
+            self._lease_monitor = None
         for worker in self.workers:
             worker.cancel()
         await asyncio.gather(*self.workers, return_exceptions=True)
         self.workers.clear()
+        while not self.queue.empty():
+            self.queue.get_nowait()
+            self.queue.task_done()
         if self._lease is not None:
-            await self._lease.execute(text("SELECT pg_advisory_unlock(574506839124)"))
-            await self._lease.close()
-            self._lease = None
+            try:
+                await self._lease.execute(text("SELECT pg_advisory_unlock(574506839124)"))
+            except SQLAlchemyError:
+                logger.warning("Run manager lease connection was lost")
+            finally:
+                await self._lease.close()
+                self._lease = None
 
     def _ready(self) -> None:
         if self._worker_error is not None:
             raise RuntimeError("run manager failed; restart required") from self._worker_error
-        if not self.workers or any(worker.done() for worker in self.workers):
+        if self._closing or not self.workers or any(worker.done() for worker in self.workers):
             raise RuntimeError("manager is not open")
+
+    async def _admit(self, operation):
+        task = asyncio.create_task(operation)
+        self._admissions.add(task)
+
+        def finished(done):
+            self._admissions.discard(done)
+            if not done.cancelled():
+                done.exception()  # Observe errors even if the caller disconnected.
+
+        task.add_done_callback(finished)
+        return await asyncio.shield(task)
 
     async def start(self, owner_id: str, request: StartRequest) -> RunView:
         self._ready()
@@ -147,7 +190,11 @@ class RunManager:
             original_question=request.question,
             profile=self.profiles[request.profile],
         )
+        return await self._admit(self._start(context, request))
+
+    async def _start(self, context: RunContext, request: StartRequest) -> RunView:
         async with self.admission:
+            self._ready()
             if self.queue.full():
                 raise QueueFull("run queue is full")
             now = datetime.now(UTC)
@@ -155,7 +202,7 @@ class RunManager:
                 session.add(
                     Run(
                         run_id=context.run_id,
-                        owner_id=owner_id,
+                        owner_id=context.owner_id,
                         status=RunStatus.QUEUED,
                         context=context.model_dump(mode="json"),
                         created_at=now,
@@ -177,7 +224,7 @@ class RunManager:
                     )
                 )
             self.queue.put_nowait(context.run_id)
-        return RunView(run_id=context.run_id, owner_id=owner_id, status=RunStatus.QUEUED)
+        return RunView(run_id=context.run_id, owner_id=context.owner_id, status=RunStatus.QUEUED)
 
     async def poll(self, owner_id: str, run_id: UUID) -> RunView:
         async with self.store.sessions() as session:
@@ -208,7 +255,11 @@ class RunManager:
 
     async def resume(self, owner_id: str, run_id: UUID, reply: str) -> RunView:
         self._ready()
+        return await self._admit(self._resume(owner_id, run_id, reply))
+
+    async def _resume(self, owner_id: str, run_id: UUID, reply: str) -> RunView:
         async with self.admission:
+            self._ready()
             if self.queue.full():
                 raise QueueFull("run queue is full")
             async with self.store.sessions.begin() as session:

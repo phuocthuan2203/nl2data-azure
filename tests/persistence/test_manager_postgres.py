@@ -231,7 +231,6 @@ def test_restart_and_failure():
         await entered.wait()
         queued = await manager.start("owner", request("failure"))
         await manager.close()
-        manager = RunManager(store, {"fixture": fixture}, {"test": profile}, concurrency=1)
         await manager.open()
         interrupted = await wait_for(holding.run_id, RunStatus.FAILED)
         assert interrupted.outcome_reason == "interrupted" and interrupted.terminal_action is None
@@ -557,6 +556,188 @@ def test_clarification_budget_and_refusal():
         assert failed.initial_action == Action.CLARIFY and failed.terminal_action is None
         assert failed.error.code == "ValueError"
         await manager.close()
+        await engine.dispose()
+
+    try:
+        asyncio.run(run())
+    finally:
+        command.downgrade(config, "base")
+
+
+@pytest.mark.skipif(
+    not os.environ.get("WP01_TEST_DATABASE_URL"), reason="PostgreSQL test URL required"
+)
+def test_cancelled_requests_finish_admission_after_commit():
+    from contextlib import asynccontextmanager
+    from sqlalchemy import select
+    from app.application.run_manager import RunManager
+    from app.contracts.models import Action, EngineResult, ResponseContent, StartRequest
+    from app.persistence.schema import Run
+
+    url = os.environ["WP01_TEST_DATABASE_URL"]
+    assert url.rsplit("/", 1)[-1] == "wp01_test"
+    config = Config()
+    config.set_main_option("script_location", "migrations")
+    config.set_main_option("sqlalchemy.url", url)
+    command.upgrade(config, "head")
+
+    async def run():
+        engine = create_async_engine(url)
+        store = Store(engine)
+        profile = ExecutionProfile(
+            name="test",
+            version="1",
+            model="test",
+            max_clarification_turns=1,
+            max_correction_attempts=2,
+            sql_timeout_seconds=1,
+            processing_timeout_seconds=5,
+            knowledge_version="1",
+            data_version="1",
+            prompt_version="1",
+        )
+
+        class Fixture:
+            starts = 0
+            resumes = 0
+
+            async def start(self, context):
+                self.starts += 1
+                return EngineResult(
+                    run_id=context.run_id,
+                    status=RunStatus.WAITING,
+                    action=Action.CLARIFY,
+                    response=ResponseContent(message="Which?"),
+                )
+
+            async def resume(self, context):
+                self.resumes += 1
+                assert context.interactions[0].reply == "reply"
+                return EngineResult(
+                    run_id=context.run_id,
+                    status=RunStatus.COMPLETED,
+                    action=Action.ANSWER,
+                    response=ResponseContent(message="done"),
+                )
+
+        fixture = Fixture()
+        manager = RunManager(store, {"fixture": fixture}, {"test": profile}, concurrency=1)
+        await manager.open()
+        original_begin = store.sessions.begin
+
+        async def cancel_after_commit(operation):
+            committed, release = asyncio.Event(), asyncio.Event()
+
+            @asynccontextmanager
+            async def delayed_begin():
+                store.sessions.begin = original_begin
+                async with original_begin() as session:
+                    yield session
+                committed.set()
+                await release.wait()
+
+            store.sessions.begin = delayed_begin
+            caller = asyncio.create_task(operation())
+            async with asyncio.timeout(5):
+                await committed.wait()
+            caller.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await caller
+            release.set()
+
+        request = StartRequest(
+            engine="fixture", target="financial", question="test", profile="test"
+        )
+        await cancel_after_commit(lambda: manager.start("owner", request))
+        async with store.sessions() as session:
+            run_id = await session.scalar(select(Run.run_id).where(Run.owner_id == "owner"))
+
+        async def wait_for(status):
+            async with asyncio.timeout(5):
+                while (await manager.poll("owner", run_id)).status != status:
+                    await asyncio.sleep(0.01)
+
+        await wait_for(RunStatus.WAITING)
+        await cancel_after_commit(lambda: manager.resume("owner", run_id, "reply"))
+        await wait_for(RunStatus.COMPLETED)
+        assert fixture.starts == fixture.resumes == 1
+        assert [message.content for message in await store.get_messages("owner", run_id)].count(
+            "reply"
+        ) == 1
+        await manager.close()
+        await engine.dispose()
+
+    try:
+        asyncio.run(run())
+    finally:
+        command.downgrade(config, "base")
+
+
+@pytest.mark.skipif(
+    not os.environ.get("WP01_TEST_DATABASE_URL"), reason="PostgreSQL test URL required"
+)
+def test_lost_lease_stops_workers_and_rejects_admission():
+    from sqlalchemy import text
+    from app.application.run_manager import RunManager
+    from app.contracts.models import StartRequest
+
+    url = os.environ["WP01_TEST_DATABASE_URL"]
+    assert url.rsplit("/", 1)[-1] == "wp01_test"
+    config = Config()
+    config.set_main_option("script_location", "migrations")
+    config.set_main_option("sqlalchemy.url", url)
+    command.upgrade(config, "head")
+
+    async def run():
+        engine = create_async_engine(url)
+        store = Store(engine)
+        profile = ExecutionProfile(
+            name="test",
+            version="1",
+            model="test",
+            max_clarification_turns=1,
+            max_correction_attempts=2,
+            sql_timeout_seconds=1,
+            processing_timeout_seconds=5,
+            knowledge_version="1",
+            data_version="1",
+            prompt_version="1",
+        )
+        entered, cancelled = asyncio.Event(), asyncio.Event()
+
+        class Fixture:
+            async def start(self, context):
+                entered.set()
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    cancelled.set()
+
+            async def resume(self, context):
+                raise AssertionError("unexpected resume")
+
+        request = StartRequest(
+            engine="fixture", target="financial", question="test", profile="test"
+        )
+        manager = RunManager(store, {"fixture": Fixture()}, {"test": profile}, concurrency=1)
+        await manager.open()
+        pending = await manager.start("owner", request)
+        await entered.wait()
+        pid = await manager._lease.scalar(text("SELECT pg_backend_pid()"))
+        async with engine.begin() as connection:
+            assert await connection.scalar(text("SELECT pg_terminate_backend(:pid)"), {"pid": pid})
+        async with asyncio.timeout(5):
+            await cancelled.wait()
+        with pytest.raises(RuntimeError, match="restart required"):
+            await manager.start("owner", request)
+        await manager.close()
+        replacement = RunManager(store, {"fixture": Fixture()}, {"test": profile}, concurrency=1)
+        await replacement.open()
+        interrupted = await replacement.poll("owner", pending.run_id)
+        assert (
+            interrupted.status == RunStatus.FAILED and interrupted.outcome_reason == "interrupted"
+        )
+        await replacement.close()
         await engine.dispose()
 
     try:
