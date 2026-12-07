@@ -6,9 +6,12 @@ import pytest
 
 from app.integrations.gremlin.adapter import (
     ADD_EDGE, ADD_VERTEX, EDGES, VERTICES, GET_VERTEX, GET_IN_EDGES, GET_OUT_EDGES,
+    COUNT_VERTICES, COUNT_EDGES,
     CosmosGremlinGraph, CosmosTraversal, compare,
 )
 from app.knowledge.graph.projection import project
+from app.integrations.gremlin.tool import verify_traversal
+from app.integrations.gremlin.search_smoke import verify_search_graph
 
 
 class FixtureTransport:
@@ -18,6 +21,10 @@ class FixtureTransport:
         self.writes = 0
 
     async def submit(self, query, bindings):
+        if query == COUNT_VERTICES:
+            return [len(self.vertices)]
+        if query == COUNT_EDGES:
+            return [len(self.edges)]
         p = bindings["p"]
         if query == VERTICES:
             return copy.deepcopy([v for v in self.vertices.values() if v["properties"]["partition"][0]["value"] == p])
@@ -80,6 +87,20 @@ def test_mismatch():
     asyncio.run(check_detects_property_and_endpoint_changes_without_writing())
 
 
+def test_dedicated_graph_detects_other_partitions():
+    async def check():
+        graph, transport = project(), FixtureTransport()
+        adapter = CosmosGremlinGraph(transport, graph["target"], graph["version"])
+        await adapter.ingest(graph)
+        await adapter.assert_dedicated(await adapter.read())
+        transport.vertices["other"] = {"id": "other", "label": "foreign",
+                                       "properties": {"partition": [{"value": "other"}]}}
+        with pytest.raises(ValueError, match="vertices count"):
+            await adapter.assert_dedicated(await adapter.read())
+        assert transport.writes == 558
+    asyncio.run(check())
+
+
 def test_resumes_partial_ingestion_and_rejects_bad_scope():
     async def check():
         graph, transport = project(), FixtureTransport()
@@ -116,6 +137,23 @@ def test_bounded_gremlin_traversal():
         assert len(edges) == 2 and truncated
         with pytest.raises(ValueError, match="scope"):
             await traversal.get("other:wrong:KnowledgeUnit:K060")
+    asyncio.run(check())
+
+
+def test_traversal_verifier_rejects_missing_or_modified_dependencies():
+    async def check():
+        graph, transport = project(), FixtureTransport()
+        await CosmosGremlinGraph(transport, graph["target"], graph["version"]).ingest(graph)
+        traversal = CosmosTraversal(transport, graph["target"], graph["version"])
+        report = await verify_traversal(traversal, graph)
+        assert [(item["source"], item["target"]) for item in report["dependencies"]] == [
+            ("K060", "K012"), ("K012", "K002")
+        ]
+        edge = next(edge for edge in transport.edges.values()
+                    if edge["outV"].endswith(":K060") and edge["inV"].endswith(":K012"))
+        edge["properties"]["payload"] = json.dumps({"role": "wrong"})
+        with pytest.raises(ValueError, match="dependencies mismatch"):
+            await verify_traversal(traversal, graph)
     asyncio.run(check())
 
 
@@ -156,7 +194,69 @@ def test_search_and_gremlin_adapters_execute_retrieval_together():
         assert "withdrawal" in search_transport.bodies[0]["search"]
         assert search_transport.bodies[0]["vectorQueries"][0]["vector"] == [0.1, 0.2, 0.3]
         assert any(len(path["path"]) == 2 and path["path"][-1]["target"].endswith(":K002") for path in result.paths)
+        report = await verify_search_graph(search, CosmosTraversal(transport, graph["target"], graph["version"]), lambda _: 1)
+        assert "K060" in report["seed_evidence"][0]["selected_seeds"]
+        assert {"K060", "K012", "K002"}.issubset(report["selected_ids"])
+        assert any(len(path["path"]) == 2 for path in report["dependency_paths"])
     asyncio.run(check())
+
+
+def test_search_smoke_fails_when_no_seed_is_returned():
+    from app.contracts.models import RetrievalResult
+
+    class EmptySearch:
+        async def retrieve(self, request):
+            return RetrievalResult(items=())
+
+    async def check():
+        graph = project()
+        traversal = CosmosTraversal(FixtureTransport(), graph["target"], graph["version"])
+        with pytest.raises(ValueError, match="graph-resolved seed"):
+            await verify_search_graph(EmptySearch(), traversal, lambda _: 1)
+
+    asyncio.run(check())
+
+
+def test_live_tool_runs_ingest_traversal_and_search_in_one_session(monkeypatch, capsys):
+    import sys
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from app.contracts.models import KnowledgeItem, RetrievalResult
+    from app.integrations.gremlin import tool
+
+    class Client:
+        def __init__(self):
+            self.transport = FixtureTransport()
+            self.closed = False
+
+        def submit(self, query, bindings):
+            rows = asyncio.run(self.transport.submit(query, bindings))
+            return SimpleNamespace(all=lambda: SimpleNamespace(result=lambda: rows))
+
+        def close(self):
+            self.closed = True
+
+    class Search:
+        async def retrieve(self, request):
+            return RetrievalResult(items=(KnowledgeItem(knowledge_id="K060", content="synthetic",
+                                                        rank=1, provenance="synthetic"),))
+
+    client = Client()
+    monkeypatch.setitem(sys.modules, "synthetic_live_factory", SimpleNamespace(create=lambda: client))
+
+    @asynccontextmanager
+    async def search_context():
+        yield Search(), lambda _: 1
+
+    monkeypatch.setattr(tool, "azure_search", search_context)
+    asyncio.run(tool.run("live", "synthetic_live_factory:create"))
+    report = json.loads(capsys.readouterr().out)
+    assert sum(report["counts_by_label"]["vertices"].values()) == 143
+    assert sum(report["counts_by_label"]["edges"].values()) == 415
+    assert report["embedding_inputs"] == 1
+    assert {"K060", "K012", "K002"}.issubset(report["search_graph"]["selected_ids"])
+    assert client.closed
 
 
 def test_installed_driver_and_graphson_v2_compatibility():

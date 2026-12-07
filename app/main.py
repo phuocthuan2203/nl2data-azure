@@ -1,5 +1,6 @@
 """Single-process local runtime with explicitly selected knowledge mode."""
 
+import asyncio
 import os
 import importlib
 from contextlib import asynccontextmanager
@@ -161,7 +162,7 @@ def create_app():
             if sync_credential:
                 sync_credential.close()
             if graph_client and callable(getattr(graph_client, "close", None)):
-                graph_client.close()
+                await asyncio.to_thread(graph_client.close)
 
     app = FastAPI(lifespan=lifespan)
     app.include_router(api_router(manager, local_owner))

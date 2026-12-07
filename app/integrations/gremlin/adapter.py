@@ -7,6 +7,8 @@ from typing import Protocol
 
 VERTICES = "g.V().has('partition', p)"
 EDGES = "g.V().has('partition', p).outE()"
+COUNT_VERTICES = "g.V().count()"
+COUNT_EDGES = "g.E().count()"
 ADD_VERTEX = "g.addV(label).property('id', id).property('partition', p).property('payload', payload)"
 ADD_EDGE = ("g.V([p, source]).addE(label).to(g.V([p, destination]))"
             ".property('id', id).property('payload', payload)")
@@ -97,6 +99,14 @@ class CosmosGremlinGraph:
         if any(v["target"] != self.target or v["version"] != self.version for v in vertices):
             raise ValueError("Vertex scope mismatch")
         return graph
+
+    async def assert_dedicated(self, scoped_graph):
+        """Reject other partitions before using an exclusively dedicated graph."""
+        for query, kind in ((COUNT_VERTICES, "vertices"), (COUNT_EDGES, "edges")):
+            result = await self.transport.submit(query, {})
+            if (len(result) != 1 or isinstance(result[0], bool)
+                    or not isinstance(result[0], int) or result[0] != len(scoped_graph[kind])):
+                raise ValueError(f"Dedicated graph {kind} count does not match scoped readback")
 
     async def ingest(self, graph):
         if (graph["target"], graph["version"]) != (self.target, self.version):
