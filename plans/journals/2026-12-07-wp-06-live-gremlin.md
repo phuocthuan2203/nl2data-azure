@@ -25,6 +25,10 @@ az cosmosdb gremlin graph create --resource-group rg-azure-experiment --account-
 
 Runtime ứng dụng tích hợp hiện chỉ nhận `NL2DATA_GRAPH_MODE=fixture` hoặc `disabled`; chưa nối client Cosmos vào profile ứng dụng. Việc nối profile chung và kiểm thử tích hợp ứng dụng cần coordinator WP-10 xử lý; adapter và smoke độc lập không chứng minh runtime ứng dụng đã dùng graph thật.
 
+Cập nhật đối chiếu `develop` tại `2b53468`: `e045ef0` đã pin `gremlinpython==3.8.2`, `559f475` đã thêm mode `cosmos` qua client factory. Nhánh WP-06 này chưa được tích hợp vào `develop`; factory `app.integrations.gremlin.client:create_client`, các lệnh live và sửa lifecycle trên nhánh này vẫn cần coordinator tích hợp và kiểm thử chung. Mode mới chưa chứng minh kết nối live.
+
+`develop:app/main.py` hiện gọi `graph_client.close()` đồng bộ trong async lifespan. Kiểm thử driver thực trên nhánh này đã tái hiện `RuntimeError` với cách đóng tương tự; coordinator cần chuyển close sang worker thread và kiểm thử lifecycle ứng dụng với driver thật, không chỉ client fixture.
+
 Kiểm thử loopback với driver 3.8.2, WebSocket thật và credential synthetic phát hiện `client.close()` đồng bộ trong event loop gây `RuntimeError`. Công cụ chuyển thao tác đóng sang worker thread; test lifecycle và ba test driver đạt. Bộ graph/Search trong môi trường dự án đạt 36 passed, 3 skipped; test driver chạy riêng vì dependency chưa có trong manifest. Loopback không kiểm TLS hoặc Azure thực.
 
 Chạy lại toàn bộ suite với driver 3.8.2 nạp tạm bằng `uv run --with`, cùng dependency dự án và Python 3.13: 80 passed, 31 skipped, hai cảnh báo deprecation; Ruff đạt. Không sửa manifest/lockfile; các test bỏ qua và live acceptance chưa được chứng minh bằng kết quả này.
