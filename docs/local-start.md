@@ -40,19 +40,33 @@ Mở `http://127.0.0.1:18710/`. Mỗi invocation có tối đa một attempt, kh
 
 ## Cấu hình owner acceptance với Search và Cosmos
 
-Chỉ sử dụng sau khi T1 xác nhận workflow Baseline, T2 xác nhận Gremlin live với driver đã pin, và owner xác nhận quyền/chi phí chạy UI. Chuẩn bị Application PostgreSQL đã migration và Financial PostgreSQL read-only theo các bước trên; dùng Search index đã kiểm readback tại báo cáo [ingestion](../plans/reports/live-261207-1804-financial-complete.md). Cần Azure CLI identity được phép và factory `module:function` do owner/T2 cung cấp, trả Gremlin client đã cấu hình GraphSON V2 và quyền read-only; factory quản lý credential theo cơ chế được phép. Không ghi credential vào lệnh, source hay log. Factory phải import được trong môi trường chạy ứng dụng; xem [adapter Gremlin](../app/integrations/gremlin/README.md).
+Hai revision Baseline và graph đã tích hợp; bằng chứng live riêng lẻ tại [Baseline](../plans/reports/live-261207-1922-baseline-final-fix.md) và [graph](../plans/reports/live-261207-1937-wp06-owner-handoff.md). Chưa có bằng chứng Proposed end-to-end qua UI. Owner cần Azure CLI identity đã đăng nhập và được phép dùng deployment và index hiện hữu. Tại thời điểm bàn giao, Application DB `nl2data-wp05-live-app-db` chạy tại `127.0.0.1:55489`, migration `0002_result_reference`; Financial `nl2data-wp03-financial` chạy tại `127.0.0.1:32771`, role `financial_runtime` read-only và có 4.500 account. Không chạy migration kiểm thử trên Application DB này.
 
-Trong cùng shell đã thiết lập `NL2DATA_APP_DATABASE_URL` và `NL2DATA_FINANCIAL_CONNINFO`, đặt endpoint model, Search endpoint/index và tên factory **không chứa credential**, sau đó chạy một process:
+Từ thư mục gốc repository, chạy lệnh dưới trong terminal tin cậy. Owner nhập Gremlin key vào prompt không hiển thị; biến chỉ tồn tại trong subshell và process ứng dụng. Không bật shell tracing. Nếu port hoặc container đã thay đổi, kiểm tra và cập nhật địa chỉ tương ứng trước khi chạy.
 
 ```bash
 uv sync --locked
-export AZURE_OPENAI_ENDPOINT='<AZURE_OPENAI_ENDPOINT>'
-export AZURE_SEARCH_ENDPOINT='<AZURE_SEARCH_ENDPOINT>'
-export AZURE_SEARCH_INDEX='nl2data-financial-v1'
-export NL2DATA_SEARCH_MODE=hybrid
-export NL2DATA_GRAPH_MODE=cosmos
-export NL2DATA_GREMLIN_CLIENT_FACTORY='<MODULE>:<FUNCTION>'
-uv run --locked uvicorn app.main:create_app --factory --host 127.0.0.1 --port 18710
+docker port nl2data-wp05-live-app-db 5432/tcp
+docker port nl2data-wp03-financial 5432/tcp
+(
+  export NL2DATA_APP_DATABASE_URL='postgresql+psycopg://postgres@127.0.0.1:55489/nl2data_app'
+  export NL2DATA_FINANCIAL_CONNINFO='host=127.0.0.1 port=32771 dbname=financial user=financial_runtime'
+  export NL2DATA_SEARCH_MODE=hybrid NL2DATA_GRAPH_MODE=cosmos
+  export NL2DATA_GREMLIN_CLIENT_FACTORY='app.integrations.gremlin.client:create_client'
+  export COSMOS_GREMLIN_ACCOUNT='azure-experiment-gremlin'
+  export COSMOS_GREMLIN_DATABASE='nl2data' COSMOS_GREMLIN_GRAPH='nl2data-financial'
+  export AZURE_SEARCH_ENDPOINT='https://azure-experiment-search.search.windows.net'
+  export AZURE_SEARCH_INDEX='nl2data-financial-v1'
+  export AZURE_OPENAI_ENDPOINT='https://azure-experiment-ai.cognitiveservices.azure.com'
+  read -r -s -p 'Cosmos Gremlin key: ' COSMOS_GREMLIN_KEY
+  printf '\n'
+  export COSMOS_GREMLIN_KEY
+  exec uv run --locked uvicorn app.main:create_app --factory --host 127.0.0.1 --port 18710
+)
 ```
 
-Mở `http://127.0.0.1:18710/`, chọn Baseline hoặc Proposed cùng profile `owner-live`. Cấu hình `cosmos` thiếu factory hoặc Search hybrid bị từ chối; lỗi graph khi chạy tạo FAILED, không chuyển sang fixture. Runtime đóng client khi dừng. Nếu T1/T2 chưa hoàn tất, đây chỉ là cấu hình đã kiểm bằng fixture, chưa phải bằng chứng live hoặc cho phép chạy evaluation. Theo dõi usage và chi phí thực tế trong phạm vi owner cho phép.
+Mở `http://127.0.0.1:18710/`, chọn target `financial`, profile `owner-live`, lần lượt chọn `baseline` và `proposed` với câu hỏi synthetic “How many accounts are in the database?”. Kiểm tra trạng thái, kết quả, SQL và trang trace/usage; với Proposed kiểm tra thêm retrieval graph và validation/correction nếu có. Giá trị 4.500 đã được đối chiếu read-only, nhưng kết quả từng engine phải được owner kiểm chứng. Kết thúc process bằng Ctrl+C.
+
+Ngân sách toàn bộ smoke là tối đa 15 chat calls và 10 embedding inputs, kể cả lỗi và retry. Mỗi invocation model đặt một attempt, nhưng một run Proposed có thể gọi model/retrieval nhiều lần; giới hạn tổng smoke không được runtime tự thực thi. Owner theo dõi usage sau từng run và dừng trước khi vượt ngân sách, không tự chạy lại khi lỗi hoặc khi không thể xác định số đã dùng. Usage/cost chưa biết không được giả định bằng không. Không chạy ingestion hay evaluation trong bước này.
+
+Nếu thiếu cấu hình graph/Search, runtime báo lỗi thay vì tự chuyển sang fixture. Driver Cosmos là compatibility đã thử nghiệm; giới hạn `coverage_unverified` vẫn áp dụng và smoke riêng lẻ không thay thế acceptance WP-06 đầy đủ.
