@@ -89,6 +89,8 @@ class BaselineEngine:
                     "knowledge",
                     {
                         "ids": [item.knowledge_id for item in retrieval.items],
+                        "items": [item.model_dump(mode="json") for item in retrieval.items],
+                        "queries": list(retrieval.queries),
                         "limits_reached": list(retrieval.limits_reached),
                     },
                 )

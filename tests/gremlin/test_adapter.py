@@ -215,3 +215,61 @@ def test_search_smoke_fails_when_no_seed_is_returned():
             await verify_search_graph(EmptySearch(), traversal, lambda _: 1)
 
     asyncio.run(check())
+
+
+def test_live_tool_runs_ingest_traversal_and_search_in_one_session(monkeypatch, capsys):
+    import sys
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from app.contracts.models import KnowledgeItem, RetrievalResult
+    from app.integrations.gremlin import tool
+
+    class Client:
+        def __init__(self):
+            self.transport = FixtureTransport()
+            self.closed = False
+
+        def submit(self, query, bindings):
+            rows = asyncio.run(self.transport.submit(query, bindings))
+            return SimpleNamespace(all=lambda: SimpleNamespace(result=lambda: rows))
+
+        def close(self):
+            self.closed = True
+
+    class Search:
+        async def retrieve(self, request):
+            return RetrievalResult(items=(KnowledgeItem(knowledge_id="K060", content="synthetic",
+                                                        rank=1, provenance="synthetic"),))
+
+    client = Client()
+    monkeypatch.setitem(sys.modules, "synthetic_live_factory", SimpleNamespace(create=lambda: client))
+
+    @asynccontextmanager
+    async def search_context():
+        yield Search(), lambda _: 1
+
+    monkeypatch.setattr(tool, "azure_search", search_context)
+    asyncio.run(tool.run("live", "synthetic_live_factory:create"))
+    report = json.loads(capsys.readouterr().out)
+    assert sum(report["counts_by_label"]["vertices"].values()) == 143
+    assert sum(report["counts_by_label"]["edges"].values()) == 415
+    assert report["embedding_inputs"] == 1
+    assert {"K060", "K012", "K002"}.issubset(report["search_graph"]["selected_ids"])
+    assert client.closed
+
+
+def test_installed_driver_and_graphson_v2_compatibility():
+    from importlib.metadata import version
+    from gremlin_python.driver.client import Client
+    from gremlin_python.driver.request import RequestMessage
+    from gremlin_python.driver.serializer import GraphSONSerializersV2d0
+    from uuid import uuid4
+
+    assert version("gremlinpython") == "3.8.2"
+    serializer = GraphSONSerializersV2d0()
+    assert callable(serializer.serialize_message) and callable(Client.submit)
+    wire = serializer.serialize_message(str(uuid4()), RequestMessage("", "eval", {
+        "gremlin": GET_VERTEX, "bindings": {"p": "financial:v1", "id": "financial:v1:K1"}}))
+    assert wire.startswith(b"!application/vnd.gremlin-v2.0+json")
+    assert b"bindings" in wire and b"financial:v1:K1" in wire and b"g.V([p, id])" in wire

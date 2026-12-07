@@ -34,3 +34,9 @@ Kiểm thử loopback với driver 3.8.2, WebSocket thật và credential synthe
 Chạy lại toàn bộ suite với driver 3.8.2 nạp tạm bằng `uv run --with`, cùng dependency dự án và Python 3.13: 80 passed, 31 skipped, hai cảnh báo deprecation; Ruff đạt. Không sửa manifest/lockfile; các test bỏ qua và live acceptance chưa được chứng minh bằng kết quả này.
 
 Chưa tạo graph hay chạy live. Cần owner cho phép tạo graph riêng với partition `/partition`, ingest và readback, cấp credential data-plane và quyền Search/embedding cho truy vấn synthetic. Chưa có counts, traversal hoặc Search live để báo cáo.
+
+## Tiến triển sau phê duyệt owner
+
+Owner cho phép tạo graph riêng và chỉ dùng throughput chia sẻ. Account có free tier, một region, backup `Periodic` mỗi 240 phút và retention 8 giờ; database có 400 RU/s. Azure CLI không gửi throughput riêng khi bỏ tùy chọn đó. Đã tạo `nl2data-financial` với `/partition`; metadata vẫn liệt kê `knowledge` với `/pk`, database vẫn 400 RU/s và truy vấn throughput riêng của graph mới trả `NotFound`. Điều này phù hợp graph dùng shared throughput; chưa chứng minh backup cụ thể hoặc dữ liệu graph cũ bằng readback. [Free tier](https://learn.microsoft.com/en-us/azure/cosmos-db/free-tier) bao gồm 1000 RU/s và 25 GB, mức vượt giới hạn có thể phát sinh chi phí.
+
+Một truy vấn Search hybrid synthetic thực đã trả seed `K060`, `K076`, `K077`; đã dùng một embedding input, không gọi chat. Chưa có credential Gremlin trong môi trường và không tìm thấy Key Vault trong subscription; chưa ingest hay có readback/traversal graph thực. Tích hợp `2b53468`, sửa close client trong async lifespan, kiểm thử toàn bộ đường live qua fixture. Không đổi Privacy Block.

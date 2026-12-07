@@ -47,10 +47,17 @@ async def run(mode, factory):
     client = getattr(importlib.import_module(module), name)()
     try:
         adapter = CosmosGremlinGraph(DriverTransport(client), graph["target"], graph["version"])
-        if mode == "ingest":
+        if mode in ("ingest", "live"):
             await adapter.assert_dedicated(await adapter.read())
             result = await adapter.ingest(graph)
             await adapter.assert_dedicated(await adapter.read())
+            if mode == "live":
+                traversal = CosmosTraversal(adapter.transport, graph["target"], graph["version"])
+                dependency = await verify_traversal(traversal, graph)
+                async with azure_search() as (search, count_tokens):
+                    search_result = await verify_search_graph(search, traversal, count_tokens)
+                result = {"counts_by_label": result, "dependency": dependency,
+                          "search_graph": search_result, "embedding_inputs": 1}
         elif mode == "traversal":
             result = await verify_traversal(CosmosTraversal(adapter.transport, graph["target"],
                                                              graph["version"]), graph)
@@ -72,7 +79,7 @@ async def run(mode, factory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("project", "ingest", "verify", "traversal", "search-smoke"))
+    parser.add_argument("mode", choices=("project", "ingest", "verify", "traversal", "search-smoke", "live"))
     parser.add_argument("--client-factory", help="caller-owned module:function returning a connected client")
     args = parser.parse_args()
     if args.mode != "project" and not args.client_factory:

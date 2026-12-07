@@ -160,14 +160,32 @@ def test_both_engines_http_and_durable_evidence():
         baseline_id, baseline = submit("baseline", "initial")
         assert baseline["status"].lower() == "completed"
         assert decode_value(result(baseline_id)["rows"][0][0]) == 5
+        baseline_evidence = client.get(f"/api/runs/{baseline_id}/evidence").json()
+        assert baseline_evidence["engine"] == "baseline"
+        assert baseline_evidence["selected_sql"] == "SELECT sum(amount) FROM example"
+        assert baseline_evidence["selected_result_id"] == baseline_evidence["delivered_result_id"]
+        baseline_events = [e for span in baseline_evidence["spans"] for e in span["events"]]
+        knowledge = next(e["payload"] for e in baseline_events if e["name"] == "knowledge")
+        assert knowledge["queries"] and knowledge["items"][0]["score"] == 1.0
+        assert knowledge["items"][0]["provenance"]
         initial_id, initial = submit("proposed", "initial")
         assert initial["status"].lower() == "completed", initial
         assert decode_value(result(initial_id)["rows"][0][0]) == 5
         correction_id, correction = submit("proposed", "correction")
         assert correction["status"].lower() == "completed", correction
         evidence = client.get(f"/api/runs/{correction_id}/evidence").json()
+        assert evidence["profile"]["knowledge_version"] == "i1-financial-v1"
+        assert evidence["selected_candidate_id"] and evidence["selected_sql"] == "SELECT sum(amount) FROM example"
+        assert evidence["selected_result_id"] == evidence["delivered_result_id"]
+        assert evidence["delivered_result_id"] == client.get(f"/api/runs/{correction_id}/result").json()["result_id"]
+        assert evidence["elapsed_seconds"] >= 0
         events = [e for span in evidence["spans"] for e in span["events"]]
         assert len([e for e in events if e["name"] == "validation"]) == 2
+        assert [e["payload"]["assessment"]["verdict"] for e in events if e["name"] == "validation"] == ["REVISE", "ACCEPT"]
+        assert all(set(e["payload"]["assessment"]) == {"verdict"} for e in events if e["name"] == "validation")
+        page = client.get(f"/runs/{correction_id}/evidence").text
+        assert "SELECT sum(amount) FROM example" in page and "K060" in page
+        assert "REVISE" in page and "ACCEPT" in page and "correction" in page
         graph_event = next(e for e in events if e["name"] == "graph_retrieval")
         assert {"K060", "K012", "K002"} <= set(graph_event["payload"]["selected_ids"])
         assert graph_event["payload"]["paths"]
@@ -186,6 +204,8 @@ def test_both_engines_http_and_durable_evidence():
         assert data["is_complete"] and [decode_value(x) for x in data["rows"][0]] == [Decimal("12.30"), date(2020, 1, 2), None, [1, 2]]
         failed_id, failed = submit("proposed", "failure")
         assert failed["status"].lower() == "failed"
+        failed_evidence = client.get(f"/api/runs/{failed_id}/evidence").json()
+        assert failed_evidence["selected_sql"] is None and failed_evidence["delivered_result_id"] is None
         assert client.get(f"/api/runs/{failed_id}/result").status_code == 404
         for suffix in ("", "/result", "/evidence"):
             assert client.get(f"/api/runs/{initial_id}{suffix}", headers={"x-owner": "other"}).status_code == 404
@@ -196,7 +216,10 @@ def test_both_engines_http_and_durable_evidence():
         assert any(span["operation"] == "graph_retrieval" for span in saved["spans"])
 
 
-def test_application_factory_registers_both_engines(monkeypatch):
+@pytest.mark.parametrize("graph_mode", ["fixture", "cosmos"])
+def test_application_factory_registers_both_engines(monkeypatch, graph_mode):
+    import asyncio
+    import sys
     from uuid import uuid4
 
     from app import main
@@ -223,10 +246,29 @@ def test_application_factory_registers_both_engines(monkeypatch):
         def __init__(self, *args):
             pass
 
+    class FixtureGremlinClient:
+        def __init__(self):
+            self.transport = GraphTransport(project())
+            self.closed = False
+            self.fail = False
+
+        def submit(self, query, bindings):
+            if self.fail:
+                raise ConnectionError("fixture graph failure")
+            rows = asyncio.run(self.transport.submit(query, bindings))
+            return SimpleNamespace(all=lambda: SimpleNamespace(result=lambda: rows))
+
+        def close(self):
+            self.closed = True
+
+    graph_client = FixtureGremlinClient()
+    monkeypatch.setitem(sys.modules, "fixture_gremlin_factory", SimpleNamespace(create=lambda: graph_client))
+
     monkeypatch.setenv("NL2DATA_APP_DATABASE_URL", URL)
     monkeypatch.setenv("NL2DATA_FINANCIAL_CONNINFO", f"host=127.0.0.1 port={int(PORT)} dbname=financial user=wp07_reader")
     monkeypatch.setenv("NL2DATA_SEARCH_MODE", "hybrid")
-    monkeypatch.setenv("NL2DATA_GRAPH_MODE", "fixture")
+    monkeypatch.setenv("NL2DATA_GRAPH_MODE", graph_mode)
+    monkeypatch.setenv("NL2DATA_GREMLIN_CLIENT_FACTORY", "fixture_gremlin_factory:create")
     monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://fixture.invalid")
     monkeypatch.setenv("AZURE_SEARCH_ENDPOINT", "https://fixture.invalid")
     monkeypatch.setenv("AZURE_SEARCH_INDEX", "fixture")
@@ -236,12 +278,13 @@ def test_application_factory_registers_both_engines(monkeypatch):
     monkeypatch.setattr(main, "AzureRestTransport", FixtureSearch)
     monkeypatch.setattr(main, "AzureModels", lambda *args, **kwargs: FixtureModel())
     app = main.create_app()
+    profile = "local-graph-fixture" if graph_mode == "fixture" else "owner-live"
     with TestClient(app) as client:
         page = client.get("/").text
-        assert "baseline" in page and "proposed" in page and "local-graph-fixture" in page
+        assert "baseline" in page and "proposed" in page and profile in page
         for engine in ("baseline", "proposed"):
             response = client.post("/api/runs", json={"engine": engine, "target": "financial",
-                "profile": "local-graph-fixture", "question": "initial"})
+                "profile": profile, "question": "initial"})
             assert response.status_code == 202
             run_id = response.json()["run_id"]
             for _ in range(300):
@@ -251,3 +294,26 @@ def test_application_factory_registers_both_engines(monkeypatch):
                 time.sleep(.05)
             assert view["status"].lower() == "completed", view
             assert client.get(f"/api/runs/{run_id}/result").status_code == 200
+            evidence = client.get(f"/api/runs/{run_id}/evidence").json()
+            runtime = evidence["profile"]["runtime"]
+            assert runtime["graph_mode"] == graph_mode and runtime["search_mode"] == "hybrid"
+            assert runtime["search_index"] == "fixture" and len(runtime["source_sha256"]) == 64
+            assert runtime["graph"]["depth"] == 2 and runtime["retrieval"]["token_budget"] == 4000
+            assert "conninfo" not in json.dumps(runtime)
+            if graph_mode == "cosmos":
+                assert runtime["gremlin_client_version"] == "3.8.2"
+                assert runtime["gremlin_factory"] == "fixture_gremlin_factory:create"
+        if graph_mode == "cosmos":
+            graph_client.fail = True
+            response = client.post("/api/runs", json={"engine": "proposed", "target": "financial",
+                "profile": profile, "question": "initial"})
+            run_id = response.json()["run_id"]
+            for _ in range(300):
+                view = client.get(f"/api/runs/{run_id}").json()
+                if view["status"].lower() in ("completed", "failed"):
+                    break
+                time.sleep(.05)
+            assert view["status"] == "FAILED" and view["outcome_reason"] == "failed_retrieval"
+            assert client.get(f"/api/runs/{run_id}/result").status_code == 404
+    if graph_mode == "cosmos":
+        assert graph_client.closed

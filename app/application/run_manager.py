@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.application.public_evidence import public_span, public_usage
 from app.contracts.models import (
     Action,
     EngineResult,
@@ -239,8 +240,25 @@ class RunManager:
 
     async def evidence(self, owner_id: str, run_id: UUID) -> EvidenceView:
         spans, usage = await self.store.get_evidence(owner_id, run_id)
+        record = await self.store.get_run(owner_id, run_id)
+        if record is None:
+            raise LookupError("run not found")
+        view = await self.poll(owner_id, run_id)
+        selected = await self.store.get_selected_result(owner_id, run_id)
+        delivered = view.response.delivered_result_id if view.response else None
+        if delivered and (selected is None or selected.result_id != delivered or not selected.is_delivered):
+            raise RuntimeError("delivered result linkage is inconsistent")
+        elapsed = ((record.completed_at or datetime.now(UTC)) - record.created_at).total_seconds()
         return EvidenceView(
-            run_id=run_id, owner_id=owner_id, spans=tuple(spans), usage=tuple(usage)
+            run_id=run_id, owner_id=owner_id,
+            spans=tuple(public_span(span) for span in spans),
+            usage=tuple(public_usage(item) for item in usage),
+            engine=record.context.engine, target=record.context.target, profile=record.context.profile,
+            elapsed_seconds=max(0, elapsed),
+            selected_candidate_id=selected.candidate_id if selected else None,
+            selected_result_id=selected.result_id if selected else None,
+            selected_sql=selected.sql if selected else None,
+            delivered_result_id=delivered,
         )
 
     async def result(self, owner_id: str, run_id: UUID) -> ResultView:

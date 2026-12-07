@@ -163,3 +163,66 @@ def test_tool_closes_client_outside_running_event_loop(monkeypatch):
     monkeypatch.setattr(tool, "verify_traversal", fake_traversal)
     asyncio.run(tool.run("traversal", "synthetic_gremlin_factory:create"))
     assert closed == [True]
+
+
+def test_application_closes_graph_client_outside_event_loop(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    class AsyncResource:
+        async def close(self):
+            pass
+
+        async def dispose(self):
+            pass
+
+    class SyncResource:
+        def close(self):
+            pass
+
+    class Client:
+        closed = False
+
+        def submit(self, *args, **kwargs):
+            raise AssertionError("No graph request expected")
+
+        def close(self):
+            with pytest.raises(RuntimeError, match="no running event loop"):
+                asyncio.get_running_loop()
+            self.closed = True
+
+    class Manager:
+        def __init__(self, *args):
+            pass
+
+        async def open(self):
+            pass
+
+        async def close(self):
+            pass
+
+    client = Client()
+    monkeypatch.setitem(sys.modules, "synthetic_app_factory", SimpleNamespace(create=lambda: client))
+    for name, value in {
+        "NL2DATA_APP_DATABASE_URL": "postgresql://synthetic",
+        "NL2DATA_FINANCIAL_CONNINFO": "host=synthetic",
+        "NL2DATA_SEARCH_MODE": "hybrid",
+        "NL2DATA_GRAPH_MODE": "cosmos",
+        "NL2DATA_GREMLIN_CLIENT_FACTORY": "synthetic_app_factory:create",
+        "AZURE_OPENAI_ENDPOINT": "https://synthetic.invalid",
+        "AZURE_SEARCH_ENDPOINT": "https://synthetic.invalid",
+        "AZURE_SEARCH_INDEX": "synthetic",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(main, "create_async_engine", lambda *_: AsyncResource())
+    monkeypatch.setattr(main, "Store", lambda *_: object())
+    monkeypatch.setattr(main, "AzureCliCredential", AsyncResource)
+    monkeypatch.setattr(main, "SyncAzureCliCredential", SyncResource)
+    monkeypatch.setattr(main, "azure_client", lambda *_: AsyncResource())
+    monkeypatch.setattr(main, "RunManager", Manager)
+    monkeypatch.setattr(main, "api_router", lambda *_: __import__("fastapi").APIRouter())
+    monkeypatch.setattr(main, "web_router", lambda *_, **__: __import__("fastapi").APIRouter())
+    with TestClient(main.create_app()):
+        assert not client.closed
+    assert client.closed
