@@ -1,7 +1,20 @@
 {% extends "base.html" %}
 {% block title %}Evidence · NL2Data{% endblock %}
 {% block content %}
-<h1>Trace and usage</h1><p><a href="/runs/{{ evidence.run_id }}">Back to run</a></p>
+<h1>Run evidence</h1><p><a href="/runs/{{ evidence.run_id }}">Back to run</a></p>
+<h2>Configuration and elapsed time</h2>
+<p>Engine: {{ evidence.engine or 'unknown' }} · Target: {{ evidence.target or 'unknown' }} · Elapsed: {{ '%.2f'|format(evidence.elapsed_seconds) if evidence.elapsed_seconds is not none else 'unknown' }} seconds</p>
+{% if evidence.profile %}<pre class="text-wrap">{{ evidence.profile.model_dump_json(indent=2) }}</pre>{% endif %}
+<h2>Selected SQL and result</h2>
+{% if evidence.selected_sql %}<pre class="text-wrap">{{ evidence.selected_sql }}</pre><p>Candidate: {{ evidence.selected_candidate_id }} · Execution result: {{ evidence.selected_result_id }} · Delivered result: {{ evidence.delivered_result_id or 'not delivered' }}</p>{% else %}<p>No selected SQL.</p>{% endif %}
+<h2>Retrieved knowledge</h2>
+{% set found = namespace(value=false) %}
+{% for span in evidence.spans %}{% for event in span.events %}{% if event.name in ('knowledge', 'retrieval') %}{% for item in event.payload.get('items', []) %}{% set found.value = true %}<details class="mb-2"><summary>{{ item.knowledge_id }} · rank {{ item.rank }}</summary><pre class="text-wrap">{{ item.content }}</pre><p>Provenance: {{ item.provenance }}</p></details>{% endfor %}{% endif %}{% endfor %}{% endfor %}
+{% if not found.value %}<p>No knowledge content recorded.</p>{% endif %}
+<h2>Validation and correction history</h2>
+{% set history = namespace(value=false) %}
+{% for span in evidence.spans %}{% for event in span.events %}{% if event.name in ('validation', 'correction') %}{% set history.value = true %}<p>{{ event.name }} · {% if event.name == 'validation' %}{{ event.payload.get('assessment', {}).get('verdict', 'unknown') }}{% else %}attempt {{ event.payload.get('attempt', 'unknown') }} · {{ event.payload.get('source', 'unknown') }}{% endif %} · candidate {{ event.payload.get('candidate_id', 'unknown') }} · result {{ event.payload.get('result_id', 'unknown') }}</p>{% endif %}{% endfor %}{% endfor %}
+{% if not history.value %}<p>No validation or correction recorded.</p>{% endif %}
 <h2>Trace spans</h2>
 {% for span in evidence.spans %}<details class="mb-2"><summary>{{ span.operation }} · {{ span.component }} · {{ span.status }}</summary><pre class="text-wrap">{{ span.model_dump_json(indent=2) }}</pre></details>{% else %}<p>No trace spans recorded.</p>{% endfor %}
 <h2>Usage and estimated cost</h2>

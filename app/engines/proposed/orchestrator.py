@@ -143,6 +143,7 @@ class ProposedOrchestrator:
                             "retrieved_knowledge": current.retrieved_knowledge + (retrieval,),
                             "active_knowledge_context": active})
                         span.event("retrieval", {"knowledge_ids": [i.knowledge_id for i in retrieval.items],
+                                                 "items": [i.model_dump(mode="json") for i in retrieval.items],
                                                  "limits_reached": list(retrieval.limits_reached)})
                         await workflow_context.send_message(board)
 

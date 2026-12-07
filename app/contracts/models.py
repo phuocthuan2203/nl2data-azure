@@ -26,6 +26,25 @@ class Action(StrEnum):
     REFUSE = "REFUSE"
 
 
+class RuntimeConfiguration(Contract):
+    source_sha256: str
+    schema_sha256: str
+    search_mode: str
+    graph_mode: str
+    gremlin_client_version: str | None = None
+    gremlin_factory: str | None = None
+    search_index: str | None = None
+    search_api_version: str | None = None
+    chat_deployment: str
+    embedding_deployment: str | None = None
+    model_max_attempts: int
+    model_timeout_seconds: float
+    search: dict[str, JsonValue] = Field(default_factory=dict)
+    graph: dict[str, JsonValue] = Field(default_factory=dict)
+    sql: dict[str, JsonValue] = Field(default_factory=dict)
+    retrieval: dict[str, JsonValue] = Field(default_factory=dict)
+
+
 class ExecutionProfile(Contract):
     name: str
     version: str
@@ -37,6 +56,7 @@ class ExecutionProfile(Contract):
     knowledge_version: str
     data_version: str
     prompt_version: str
+    runtime: RuntimeConfiguration | None = None
 
 
 class Interaction(Contract):
@@ -283,6 +303,14 @@ class EvidenceView(Contract):
     owner_id: str
     spans: tuple[TraceSpan, ...]
     usage: tuple[Usage, ...]
+    engine: str | None = None
+    target: str | None = None
+    profile: ExecutionProfile | None = None
+    elapsed_seconds: float | None = None
+    selected_candidate_id: UUID | None = None
+    selected_result_id: UUID | None = None
+    selected_sql: str | None = None
+    delivered_result_id: UUID | None = None
 
 
 class ResultView(Contract):
