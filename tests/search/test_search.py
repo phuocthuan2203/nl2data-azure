@@ -79,7 +79,7 @@ def test_retrieval_preserves_selected_content_provenance_and_rank():
     doc = next(doc for doc in project() if doc["dependency_ids"])
     row = {**doc, "embedding_model": "text-embedding-3-small", "@search.score": 0.75}
     transport, embedder, run_id = Transport([row]), Embedder(), uuid4()
-    retriever = AzureSearchRetriever(transport, embedder, run_id, len, SearchConfig(dimensions=3))
+    retriever = AzureSearchRetriever(transport, embedder, run_id, lambda text: len(text) // 4, SearchConfig(dimensions=3))
     result = asyncio.run(retriever.retrieve(request()))
     item = result.items[0]
     assert item.content == doc["content"] and item.provenance == doc["provenance"]
@@ -105,7 +105,7 @@ def test_retrieval_fails_closed_and_enforces_budget():
         asyncio.run(run([row, row], lambda _: 1))
     with pytest.raises(ValueError, match="Malformed"):
         asyncio.run(run([{**row, "dependency_ids": None}]))
-    result = asyncio.run(run([row], lambda _: 4001))
+    result = asyncio.run(run([row], lambda text: 1 if text == "[]" else 4001))
     assert not result.items and result.limits_reached == ("token_budget",)
 
 

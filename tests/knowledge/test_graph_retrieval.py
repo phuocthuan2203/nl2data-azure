@@ -42,10 +42,8 @@ def test_dependency_closure_and_search_context():
 def test_budget_fails_closed_and_reports_missing():
     async def run():
         retriever = GraphRetriever(Search(["K060"]), MemoryGraph(project()), len)
-        result = await retriever.retrieve_detailed(request(token_budget=1))
-        assert not result.result.items
-        assert "context_token_budget" in result.result.limits_reached
-        assert any(x.startswith("incomplete_seed:K060") for x in result.missing)
+        with pytest.raises(ValueError, match="Empty knowledge payload"):
+            await retriever.retrieve_detailed(request(token_budget=1))
         limited = GraphRetriever(Search(["K060"]), MemoryGraph(project()), lambda _: 1, RetrievalConfig(candidates=2))
         result = await limited.retrieve_detailed(request())
         assert not result.result.items
@@ -64,15 +62,12 @@ def test_missing_seed_and_scope_mismatch():
     asyncio.run(run())
 
 
-def test_overview_scope_is_retained_and_omitted_dependencies_reported():
+def test_oversized_overview_fails_closed_with_scope_dependency():
     async def run():
         retriever = GraphRetriever(Search(["K105"]), MemoryGraph(project()), lambda _: 1)
         result = await retriever.retrieve_detailed(request())
-        assert {item.knowledge_id for item in result.result.items} == {"K105", "K042"}
-        overview = next(item for item in result.result.items if item.knowledge_id == "K105")
-        assert [item["knowledge_id"] for item in json.loads(overview.content)["dependencies"]] == ["K042"]
-        assert any(item.startswith("overview_dependency_not_selected:K105:") for item in result.missing)
-        assert any(step["role"] == "scope limitation only" for path in result.paths for step in path["path"])
+        assert not result.result.items
+        assert "incomplete_seed:K105:context_item_budget" in result.missing
     asyncio.run(run())
 
 
@@ -228,15 +223,17 @@ def test_history_reuse_revalidates_against_current_graph():
     asyncio.run(run())
 
 
-def test_budget_accounts_for_complete_shared_result_metadata():
+def test_budget_counts_rendered_items_and_excludes_diagnostics():
+    from app.knowledge.context import knowledge_tokens
+
     async def run():
         retriever = GraphRetriever(Search(["K060"]), MemoryGraph(project()), len)
         full = await retriever.retrieve_detailed(request(token_budget=100000))
-        serialized_items = json.dumps([item.model_dump(mode="json") for item in full.result.items], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        limited = await retriever.retrieve_detailed(request(token_budget=len(serialized_items) + 1))
-        encoded = json.dumps(limited.result.model_dump(mode="json"), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        assert limited.tokens == len(encoded)
-        assert limited.tokens <= len(serialized_items) + 1
+        exact = knowledge_tokens(full.result.items, len)
+        assert full.tokens == exact
+        accepted = await retriever.retrieve_detailed(request(token_budget=exact))
+        assert accepted.result.items == full.result.items
+        limited = await retriever.retrieve_detailed(request(token_budget=exact - 1))
         assert not limited.result.items
         assert "context_token_budget" in limited.result.limits_reached
     asyncio.run(run())

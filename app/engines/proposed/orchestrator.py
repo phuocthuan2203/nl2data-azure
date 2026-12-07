@@ -9,6 +9,7 @@ from pglast import prettify
 from pglast.parser import ParseError
 
 from app.contracts.models import ExecutionStatus, ResultRecord, RetrievalRequest, SqlRequest
+from app.knowledge.context import default_count_tokens, knowledge_payload, knowledge_tokens
 
 from .models import (
     Candidate, CorrectionFeedback, Decision, Execution, ExecutionBoard, ValidationRecord, Verdict,
@@ -132,13 +133,20 @@ class ProposedOrchestrator:
                             active = retrieval.model_copy(update={"items": tuple(by_id.values()),
                                 "limits_reached": tuple(dict.fromkeys(limits))})
                             # Do not truncate a dependency group or count characters as tokens.
-                            count_tokens = getattr(self.retriever, "count_tokens", len)
-                            encoded = json.dumps(active.model_dump(mode="json"), ensure_ascii=False,
-                                                 sort_keys=True, separators=(",", ":"))
-                            if len(active.items) > self.max_items or count_tokens(encoded) > self.token_budget:
+                            count_tokens = getattr(self.retriever, "count_tokens", default_count_tokens)
+                            if len(active.items) > self.max_items or knowledge_tokens(active.items, count_tokens) > self.token_budget:
                                 raise ValueError("Combined knowledge exceeds retrieval budget")
                         else:
                             active = retrieval
+                        # Normalize once so planner and validator see the same unique items.
+                        knowledge_payload(active.items)  # Reject conflicting duplicates.
+                        unique = {}
+                        for item in active.items:
+                            unique.setdefault(item.knowledge_id, item)
+                        unique_items = tuple(unique.values())
+                        active = active.model_copy(update={"items": unique_items})
+                        if knowledge_tokens(active.items, getattr(self.retriever, "count_tokens", default_count_tokens)) > self.token_budget:
+                            raise ValueError("Knowledge exceeds retrieval budget")
                         board = current.model_copy(update={"stage": "retrieved",
                             "retrieved_knowledge": current.retrieved_knowledge + (retrieval,),
                             "active_knowledge_context": active})
@@ -153,7 +161,8 @@ class ProposedOrchestrator:
                         stage = "planner"
                         request = {**common, "intent": current.intent_assessment.model_dump(mode="json"),
                             "schema": self.schema,
-                            "knowledge": current.active_knowledge_context.model_dump(mode="json")}
+                            "knowledge": {**current.active_knowledge_context.model_dump(mode="json"),
+                                "items": knowledge_payload(current.active_knowledge_context.items)}}
                         if current.feedback:
                             request.update({"feedback": current.feedback.model_dump(mode="json"),
                                             "previous_sql": current.sql_candidates[-1].sql})

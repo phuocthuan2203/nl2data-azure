@@ -14,6 +14,7 @@ from app.contracts.models import (
     RetrievalResult,
 )
 from app.contracts.ports import Embedder
+from app.knowledge.context import knowledge_tokens
 
 DIMENSIONS = 1536
 MODEL = "text-embedding-3-small"
@@ -115,7 +116,7 @@ class AzureSearchRetriever:
             or len(response["value"]) > request.max_items
         ):
             raise ValueError("Malformed Search response")
-        items, limits, used, seen = [], [], 0, set()
+        items, limits, seen = [], [], set()
         for rank, row in enumerate(response["value"], 1):
             if not isinstance(row, dict) or any(
                 not isinstance(row.get(k), str) or not row[k]
@@ -143,26 +144,18 @@ class AzureSearchRetriever:
                 or not math.isfinite(score)
             ):
                 raise ValueError("Malformed Search score")
-            cost = self.count_tokens(row["content"])
-            if not isinstance(cost, int) or isinstance(cost, bool) or cost < 0:
-                raise ValueError("Invalid token count")
-            if used + cost > request.token_budget:
+            item = KnowledgeItem(
+                knowledge_id=row["id"], content=row["content"], rank=rank,
+                provenance=row["provenance"], score=score,
+                relationships=tuple(Relationship(source_id=row["id"], relation="depends_on",
+                                                 target_id=dep) for dep in dependencies),
+            )
+            if knowledge_tokens((*items, item), self.count_tokens) > request.token_budget:
                 limits.append("token_budget")
                 break
-            used += cost
-            items.append(
-                KnowledgeItem(
-                    knowledge_id=row["id"],
-                    content=row["content"],
-                    rank=rank,
-                    provenance=row["provenance"],
-                    score=score,
-                    relationships=tuple(
-                        Relationship(source_id=row["id"], relation="depends_on", target_id=dep)
-                        for dep in dependencies
-                    ),
-                )
-            )
+            items.append(item)
+        if knowledge_tokens(items, self.count_tokens) > request.token_budget:
+            raise ValueError("Empty knowledge payload exceeds token budget")
         return RetrievalResult(items=tuple(items), queries=(query,), limits_reached=tuple(limits))
 
 
