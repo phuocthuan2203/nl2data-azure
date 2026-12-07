@@ -20,6 +20,7 @@ from app.contracts.models import (
     SqlRequest,
 )
 from app.integrations.llm.prompt import PromptTemplate
+from app.knowledge.context import default_count_tokens, knowledge_payload, knowledge_tokens
 from app.observability.recorder import EvidenceRecorder
 from app.response import compose_result
 
@@ -74,7 +75,8 @@ class BaselineEngine:
                 schema = self.schema_by_target[context.target]
                 if not schema.strip():
                     raise ValueError("empty structural schema")
-                retrieval = await self.retriever_factory(recorder).retrieve(
+                retriever = self.retriever_factory(recorder)
+                retrieval = await retriever.retrieve(
                     RetrievalRequest(
                         question=context.original_question,
                         history=context.interactions,
@@ -94,14 +96,14 @@ class BaselineEngine:
                         "limits_reached": list(retrieval.limits_reached),
                     },
                 )
+                counter = getattr(retriever, "count_tokens", default_count_tokens)
+                if knowledge_tokens(retrieval.items, counter) > 4000:
+                    raise ValueError("Knowledge exceeds retrieval budget")
                 payload = {
                     "original_question": context.original_question,
                     "clarifications": [i.model_dump(mode="json") for i in context.interactions],
                     "structural_schema": schema,
-                    "business_knowledge": [
-                        i.model_dump(mode="json", exclude={"relationships"})
-                        for i in retrieval.items
-                    ],
+                    "business_knowledge": knowledge_payload(retrieval.items),
                 }
                 request = ModelRequest(
                     run_id=context.run_id,

@@ -3,11 +3,12 @@
 import json
 import re
 from collections import deque
-from itertools import chain
 from dataclasses import dataclass
+from fractions import Fraction
 
 from app.contracts.models import KnowledgeItem, Relationship, RetrievalResult
 from app.knowledge.graph.store import GraphStore
+from app.knowledge.context import knowledge_tokens
 
 
 def _json(value):
@@ -40,6 +41,7 @@ class DetailedRetrieval:
     missing: tuple[str, ...]
     tokens: int
     provenance: dict
+    selection: tuple[dict, ...] = ()
 
 
 class GraphRetriever:
@@ -190,73 +192,27 @@ class GraphRetriever:
 
         selected = {}
         selected_paths = []
-        selected_groups = []
-        tokens = 0
-        candidates = ((KnowledgeItem(knowledge_id=key, content="", rank=1, provenance=""), False) for key in pending)
-        phases = chain(((seed, False) for seed in seeds), ((seed, True) for seed in seeds), candidates)
-        for seed, expand in phases:
+        selection = []
+
+        async def warm_dependencies(node_id, visiting):
+            if node_id in visiting:
+                raise ValueError("Cycle in dependency graph")
+            node = await get(node_id)
+            if node is None or node["label"] != "KnowledgeUnit":
+                raise Limit(f"missing_graph_vertex:{node_id}")
+            visiting.add(node_id)
+            for edge in await edges(node_id):
+                await warm_dependencies(edge["target"], visiting)
+            visiting.remove(node_id)
+
+        # Reserve calls for mandatory seed closure before optional schema expansion.
+        for seed in seeds:
+            try:
+                await warm_dependencies(f"{scope}:KnowledgeUnit:{seed.knowledge_id}", set())
+            except Limit:
+                pass  # Closure construction below records the exact failure.
+        for seed in seeds:
             identifier = f"{scope}:KnowledgeUnit:{seed.knowledge_id}"
-            if not expand:
-                closure, closure_paths, visiting, omitted = {}, [], set(), []
-
-                async def visit(node_id, path):
-                    if node_id in closure or node_id in selected:
-                        return
-                    if node_id in visiting:
-                        raise ValueError("Cycle in dependency graph")
-                    node = await get(node_id)
-                    if node is None or node["label"] != "KnowledgeUnit":
-                        raise Limit(f"missing_graph_vertex:{node_id}")
-                    visiting.add(node_id)
-                    props = node["properties"]
-                    if node_id != f'{scope}:KnowledgeUnit:{props["knowledge_id"]}':
-                        raise ValueError("Knowledge identity mismatch")
-                    dependencies = await edges(node_id)
-                    actual = {edge["target"].rsplit(":", 1)[-1]: edge["properties"]["role"] for edge in dependencies}
-                    expected = {dep["knowledge_id"]: dep["role"] for dep in props["content"]["dependencies"]}
-                    if len(actual) != len(dependencies) or actual != expected:
-                        raise Limit(f"dependency_mismatch:{props['knowledge_id']}")
-                    overview = props["content"]["classification"] == "authoritative entity definition / schema-enforced primary-key grain"
-                    for edge in dependencies:
-                        role = edge["properties"]["role"]
-                        target_id = edge["target"]
-                        target_key = target_id.rsplit(":", 1)[-1]
-                        if overview and role != "scope limitation only" and target_key not in seen_seeds:
-                            omitted.append(f"overview_dependency_not_selected:{props['knowledge_id']}:{target_key}")
-                            continue
-                        next_path = path + [{"source": node_id, "relation": "DEPENDS_ON", "target": target_id, "role": role}]
-                        await visit(target_id, next_path)
-                        closure_paths.append({"seed": seed.knowledge_id, "path": next_path})
-                    visiting.remove(node_id)
-                    closure[node_id] = node
-
-                try:
-                    await visit(identifier, [])
-                    combined = {**selected, **closure}
-                    if len(combined) > min(request.max_items, cfg.items):
-                        raise Limit("context_item_budget")
-                    rendered = _render(combined, edges_cache)
-                    cost = self.count_tokens(rendered)
-                    if isinstance(cost, bool) or not isinstance(cost, int) or cost < 0:
-                        raise ValueError("Invalid token count")
-                    if cost > request.token_budget:
-                        raise Limit("context_token_budget")
-                    added = tuple(key for key in closure if key not in selected)
-                    if added:
-                        selected_groups.append((seed.knowledge_id, added))
-                    selected, tokens = combined, cost
-                    selected_paths.extend(closure_paths)
-                    missing.extend(omitted)
-                    paths.append({"seed": seed.knowledge_id, "path": expansion_paths.get(seed.knowledge_id, [])})
-                except Limit as error:
-                    limits.append(str(error))
-                    missing.append(f"incomplete_seed:{seed.knowledge_id}:{error}")
-                    continue
-
-                continue
-            if identifier not in selected:
-                continue
-
             # Shared columns yield candidates, never semantic relationships. Only
             # columns explicitly mentioned by table or field are expanded.
             if seed.knowledge_id in expansion_paths:
@@ -302,7 +258,7 @@ class GraphRetriever:
                     for edge in reverse:
                         candidate_id = edge["source"]
                         candidate_key = candidate_id.rsplit(":", 1)[-1]
-                        if candidate_key in seen_seeds or candidate_id in selected or candidate_key in expansion_paths:
+                        if candidate_key in seen_seeds or candidate_key in expansion_paths:
                             continue
                         node = await get(candidate_id)
                         if node is None or node["label"] != "KnowledgeUnit":
@@ -315,29 +271,113 @@ class GraphRetriever:
             except Limit as error:
                 limits.append(str(error))
                 missing.append(f"expansion_incomplete:{seed.knowledge_id}:{error}")
+
+        seed_ranks = {}
+        for evidence_row in evidence:
+            for candidate in evidence_row["candidates"]:
+                seed_ranks.setdefault(candidate["id"], []).append(
+                    (evidence_row["need"], candidate["rank"]))
+
+        def words(text):
+            # Prefix matching handles simple inflections without domain-specific terms.
+            ignored = {"the", "and", "for", "are", "how", "many", "what", "which", "with", "from", "does", "have", "that", "this"}
+            return {word[:3] for word in re.findall(r"[a-z0-9]+", text.lower())
+                    if len(word) >= 3 and word not in ignored}
+
+        question_words = words(request.question)
+        need_words = [words(need) for need in needs]
+        groups = []
+        all_candidates = seeds + [KnowledgeItem(knowledge_id=key, content="", rank=1, provenance="") for key in pending]
+        for seed in all_candidates:
+            closure, closure_paths, visiting = {}, [], set()
+            identifier = f"{scope}:KnowledgeUnit:{seed.knowledge_id}"
+
+            async def visit(node_id, path):
+                if node_id in closure:
+                    return
+                if node_id in visiting:
+                    raise ValueError("Cycle in dependency graph")
+                node = await get(node_id)
+                if node is None or node["label"] != "KnowledgeUnit":
+                    raise Limit(f"missing_graph_vertex:{node_id}")
+                visiting.add(node_id)
+                props = node["properties"]
+                if node_id != f'{scope}:KnowledgeUnit:{props["knowledge_id"]}':
+                    raise ValueError("Knowledge identity mismatch")
+                dependencies = await edges(node_id)
+                actual = {e["target"].rsplit(":", 1)[-1]: e["properties"]["role"] for e in dependencies}
+                expected = {dep["knowledge_id"]: dep["role"] for dep in props["content"]["dependencies"]}
+                if len(actual) != len(dependencies) or actual != expected:
+                    raise Limit(f"dependency_mismatch:{props['knowledge_id']}")
+                # Roles are not sufficiently specific to prove an overview edge optional.
+                # Preserve every canonical prerequisite, including scope limitations.
+                for edge in dependencies:
+                    step = {"source": node_id, "relation": "DEPENDS_ON", "target": edge["target"], "role": edge["properties"]["role"]}
+                    next_path = path + [step]
+                    await visit(edge["target"], next_path)
+                    closure_paths.append({"seed": seed.knowledge_id, "path": next_path})
+                visiting.remove(node_id)
+                closure[node_id] = node
+
+            try:
+                await visit(identifier, [])
+                content = closure[identifier]["properties"]["content"]
+                terms = words(content["statement"])
+                q_overlap = len(terms & question_words)
+                overlaps = [len(terms & need) for need in need_words]
+                ranks = seed_ranks.get(seed.knowledge_id, [])
+                best_rank = min((rank for _, rank in ranks), default=cfg.seeds_per_need + 1)
+                groups.append({"seed": seed, "closure": closure, "paths": closure_paths,
+                               "q_overlap": q_overlap, "overlaps": overlaps, "rank": best_rank,
+                               "specificity": Fraction(q_overlap * q_overlap, max(1, len(terms)))})
+            except Limit as error:
+                limits.append(str(error))
+                missing.append(f"incomplete_seed:{seed.knowledge_id}:{error}")
+                selection.append({"id": seed.knowledge_id, "decision": "rejected", "reason": str(error)})
+
+        covered = set()
+        while groups:
+            def priority(group):
+                new_coverage = sum(1 for i, overlap in enumerate(group["overlaps"]) if overlap and i not in covered)
+                return (-new_coverage, -group["q_overlap"], -group["specificity"], -max(group["overlaps"], default=0),
+                        group["rank"], group["seed"].knowledge_id)
+            group = min(groups, key=priority)
+            groups.remove(group)
+            seed = group["seed"]
+            combined = {**selected, **group["closure"]}
+            reason = None
+            cost = knowledge_tokens(_items(combined, edges_cache), self.count_tokens)
+            if len(combined) > min(request.max_items, cfg.items):
+                reason = "context_item_budget"
+            elif cost > request.token_budget:
+                reason = "context_token_budget"
+            decision = {"id": seed.knowledge_id, "question_overlap": group["q_overlap"],
+                        "need_overlaps": group["overlaps"], "search_rank": group["rank"],
+                        "specificity_numerator": group["specificity"].numerator,
+                        "specificity_denominator": group["specificity"].denominator,
+                        "candidate_tokens": cost,
+                        "added_ids": [node["properties"]["knowledge_id"]
+                                      for key, node in group["closure"].items() if key not in selected]}
+            if reason:
+                limits.append(reason)
+                missing.append(f"incomplete_seed:{seed.knowledge_id}:{reason}")
+                selection.append({**decision, "decision": "rejected", "reason": reason})
+                continue
+            selected = combined
+            covered.update(i for i, overlap in enumerate(group["overlaps"]) if overlap)
+            selected_paths.extend(group["paths"])
+            paths.append({"seed": seed.knowledge_id, "path": expansion_paths.get(seed.knowledge_id, [])})
+            selection.append({**decision, "decision": "selected", "reason": "relevance_and_budget"})
         paths.extend(selected_paths)
-        while True:
-            result = RetrievalResult(items=tuple(_items(selected, edges_cache)), queries=tuple(queries), limits_reached=tuple(dict.fromkeys(limits + missing)))
-            tokens = self.count_tokens(_json(result.model_dump(mode="json")))
-            if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
-                raise ValueError("Invalid token count")
-            if tokens <= request.token_budget:
-                break
-            if not selected_groups:
-                missing.append("context_metadata_exceeds_token_budget")
-                limits.append("context_metadata_exceeds_token_budget")
-                result = RetrievalResult(items=(), queries=tuple(queries), limits_reached=tuple(dict.fromkeys(limits + missing)))
-                tokens = self.count_tokens(_json(result.model_dump(mode="json")))
-                break
-            seed_key, added = selected_groups.pop()
-            for key in added:
-                selected.pop(key)
-            limits.append("context_token_budget")
-            missing.append(f"incomplete_seed:{seed_key}:context_token_budget")
+        result = RetrievalResult(items=tuple(_items(selected, edges_cache)), queries=tuple(queries),
+                                 limits_reached=tuple(dict.fromkeys(limits + missing)))
+        tokens = knowledge_tokens(result.items, self.count_tokens)
+        if tokens > request.token_budget:
+            raise ValueError("Empty knowledge payload exceeds token budget")
         selected_keys = {node["properties"]["knowledge_id"] for node in selected.values()}
         paths = [path for path in paths if path["seed"] in selected_keys]
         provenance = {node["properties"]["knowledge_id"]: node["properties"]["provenance"] for node in selected.values()}
-        return DetailedRetrieval(request.target, request.knowledge_version, result, tuple(evidence), tuple(paths), tuple(missing), tokens, provenance)
+        return DetailedRetrieval(request.target, request.knowledge_version, result, tuple(evidence), tuple(paths), tuple(missing), tokens, provenance, tuple(selection))
 
 
 class Limit(Exception):
@@ -361,10 +401,6 @@ def _items(selected, edges_cache):
     return items
 
 
-def _render(selected, edges_cache):
-    return _json([item.model_dump(mode="json") for item in _items(selected, edges_cache)])
-
-
 class EvidenceGraphRetriever:
     """Record complete retrieval decisions in a run-scoped evidence span."""
 
@@ -386,5 +422,6 @@ class EvidenceGraphRetriever:
                 "limits": list(detailed.result.limits_reached),
                 "selected_ids": [item.knowledge_id for item in detailed.result.items],
                 "context_tokens": detailed.tokens,
+                "selection": list(detailed.selection),
             })
             return detailed

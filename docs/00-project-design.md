@@ -1162,3 +1162,9 @@ Năm chỉ số I1 đã thống nhất: SSA, EX, FAA, QT Macro-F1 và CSR. Dev 3
 | Mermaid renderer và kiểm tra đường dẫn repository | Khi tích hợp tài liệu |
 
 Phiên bản 1.0 bảo toàn thiết kế đã duyệt và hoàn tất rà soát nội bộ; chưa phải chứng nhận implementation, ingestion Azure, quyền truy cập hoặc kết quả nghiên cứu. Thông số kỹ thuật mới ở mục 6 là giá trị khởi đầu được giao lựa chọn; KT-01–KT-08 và cách ánh xạ FAILED là làm rõ để triển khai, cần đối chiếu đặc tả hiện hành như mục 7.1. Không dùng formal set để tinh chỉnh.
+
+### DEC-01 và DEC-02 — Accounting và lựa chọn context
+
+DEC-01 dùng serializer và token accounting chung tại [shared contracts](01-shared-contracts.md). DEC-02 dựng closure dependency canonical đầy đủ cho từng ứng viên, kể cả overview; không dùng việc có mặt trong Search seed làm điều kiện giữ prerequisite. Khi vai trò không đủ để chứng minh một cạnh overview là tùy chọn, triển khai bảo toàn cạnh đó và loại cả nhóm nếu vượt giới hạn.
+
+Sau khi thu seed và ứng viên mở rộng có giới hạn, bộ chọn ưu tiên số need chưa được bao phủ có từ trùng, số từ trùng câu hỏi, độ đặc hiệu từ trùng so với độ dài statement, số từ trùng need, rank tốt nhất trong từng query, rồi K-ID để phá hòa. So khớp dùng tiền tố ba ký tự của từ sau khi bỏ một số từ chức năng tiếng Anh; không so điểm RRF xuyên query. Các nhóm được thử theo thứ tự này, khử dependency chung trước khi đếm token; nhóm không vừa bị loại nguyên vẹn, cùng lý do. Các tín hiệu từ vựng không chứng minh độ liên quan ngữ nghĩa hay coverage và có thể bỏ sót từ đồng nghĩa; giới hạn graph cứng vẫn có thể làm thiếu ứng viên khi nhóm đầu tiêu thụ nhiều tài nguyên; `coverage_unverified` vẫn được giữ. Kết quả chỉ chứng minh hành vi fixture, không chứng minh accuracy.
