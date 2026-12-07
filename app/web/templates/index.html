@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Ask a question · NL2Data{% endblock %}
+{% block content %}
+<h1>Ask a question</h1>
+<p>Choose an engine and submit a natural-language question about the selected database.</p>
+<form action="/runs" method="post" class="card card-body gap-3">
+  <div><label class="form-label" for="engine">Engine</label><select class="form-select" id="engine" name="engine" required>{% for item in engines %}<option value="{{ item }}">{{ item }}</option>{% endfor %}</select></div>
+  <div><label class="form-label" for="target">Database</label><select class="form-select" id="target" name="target" required>{% for item in targets %}<option value="{{ item }}">{{ item }}</option>{% endfor %}</select></div>
+  <div><label class="form-label" for="profile">Execution profile</label><select class="form-select" id="profile" name="profile" required>{% for item in profiles %}<option value="{{ item }}">{{ item }}</option>{% endfor %}</select></div>
+  <div><label class="form-label" for="question">Question</label><textarea class="form-control" id="question" name="question" rows="4" required></textarea></div>
+  <div><button class="btn btn-primary" type="submit">Start run</button></div>
+</form>
+{% endblock %}
