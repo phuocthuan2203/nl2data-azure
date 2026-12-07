@@ -29,4 +29,12 @@
   sử dụng liên kết tham chiếu đến tài liệu tương ứng.
 - Phân biệt rõ yêu cầu, đề xuất, quyết định đã thống nhất
   và kết quả đã được kiểm chứng.
-  
+
+## Làm việc theo assignment
+
+- Thực hiện assignment được giao; khi bắt đầu hoặc tiếp tục, đọc `.agent/assignment.md` và checkpoint nếu có, đối chiếu branch, Git state và bằng chứng thực tế trước khi tiếp tục item đủ điều kiện. Nếu chưa có assignment, dùng chỉ dẫn hiện hành của chủ sở hữu.
+- Tự xử lý quyết định kỹ thuật thường lệ, kiểm thử, sửa lỗi và commit trong phạm vi được giao; tiếp tục việc độc lập khi một item bị chặn. Chuyển lên coordinator hoặc owner các thay đổi kiến trúc/contract chung, phương pháp nghiên cứu, phạm vi, quyền truy cập hoặc chi phí/cấp phát vượt thẩm quyền.
+- Duy trì checkpoint theo sự kiện; chỉ phiên điều phối hoặc tích hợp được chỉ định cập nhật Work Board. Xem [hướng dẫn vận hành](project-control/README.md) và [kế hoạch triển khai](project-control/implementation-plan.md) để biết ranh giới, trạng thái và bằng chứng cần bàn giao.
+- Chọn skill phù hợp và workflow ngắn nhất; theo dõi giới hạn quota, tài nguyên và quyền đã cấp. Không giả định khả năng CLI chưa được xác minh.
+- Không lưu hoặc công bố credentials, secrets hay tài sản evaluator riêng trong bộ nhớ tác vụ, báo cáo hoặc Git. Duy trì session, context, storage và quyền evaluator cách ly thực tế; xác thực runtime được phép không đồng nghĩa với tiết lộ credential.
+- Giao thay đổi bằng commit Conventional Commit có phạm vi, kèm bằng chứng kiểm thử và phần kiểm chứng còn thiếu; không hợp nhất việc chưa được xác minh. Không tự tạo hoặc thay đổi tài nguyên Azure.

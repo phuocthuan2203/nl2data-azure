@@ -12,10 +12,13 @@ Repository này khởi đầu quá trình chuyển đổi trong tháng 12/2026, 
 
 ## Giai đoạn hiện tại
 
-Khởi tạo P1 và khôi phục danh mục tài sản có thẩm quyền. Chưa bắt đầu triển khai ứng dụng. Bước tiếp theo là hiệu chỉnh SRS và thiết kế dự án dựa trên các tài sản đã xác minh.
+Thiết kế và kế hoạch triển khai I1 đã được chấp nhận; dự án đang chuẩn bị vận hành các worker độc lập. Chưa bắt đầu triển khai ứng dụng.
 
 ## Tài liệu dự án
 
 - [Danh mục tài sản](docs/transition/asset-inventory.md)
 - [Bài học triển khai](docs/transition/implementation-lessons.md)
 - [Nguyên tắc vận hành](AGENTS.md)
+- [Kế hoạch triển khai](project-control/implementation-plan.md)
+- [Hướng dẫn vận hành và bàn giao](project-control/README.md)
+- [Work Board](project-control/work-board.md)

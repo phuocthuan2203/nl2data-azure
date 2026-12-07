@@ -40,3 +40,6 @@ evaluator/
 **/*trace*
 **/*gold*
 **/*oracle*
+
+# Worktree-local assignment and checkpoint
+.agent/
