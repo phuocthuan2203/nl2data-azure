@@ -6,6 +6,7 @@ import importlib
 import json
 
 from app.integrations.gremlin.adapter import CosmosGremlinGraph, CosmosTraversal, DriverTransport, compare
+from app.integrations.gremlin.search_smoke import azure_search, verify_search_graph
 from app.knowledge.graph.projection import project
 
 
@@ -51,6 +52,12 @@ async def run(mode, factory):
         elif mode == "traversal":
             result = await verify_traversal(CosmosTraversal(adapter.transport, graph["target"],
                                                              graph["version"]), graph)
+        elif mode == "search-smoke":
+            async with azure_search() as (search, count_tokens):
+                result = await verify_search_graph(
+                    search, CosmosTraversal(adapter.transport, graph["target"], graph["version"]),
+                    count_tokens,
+                )
         else:
             result = await adapter.read()
             compare(graph, result)
@@ -62,11 +69,11 @@ async def run(mode, factory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("project", "ingest", "verify", "traversal"))
+    parser.add_argument("mode", choices=("project", "ingest", "verify", "traversal", "search-smoke"))
     parser.add_argument("--client-factory", help="caller-owned module:function returning a connected client")
     args = parser.parse_args()
     if args.mode != "project" and not args.client_factory:
-        parser.error("--client-factory is required for ingest and verify")
+        parser.error("--client-factory is required for live modes")
     asyncio.run(run(args.mode, args.client_factory))
 
 

@@ -14,9 +14,12 @@ Sau khi owner cho phép tạo và ghi graph riêng `nl2data-financial` với par
 uv run python -m app.integrations.gremlin.tool ingest --client-factory app.integrations.gremlin.client:create_client
 uv run python -m app.integrations.gremlin.tool verify --client-factory app.integrations.gremlin.client:create_client
 uv run python -m app.integrations.gremlin.tool traversal --client-factory app.integrations.gremlin.client:create_client
+uv run python -m app.integrations.gremlin.tool search-smoke --client-factory app.integrations.gremlin.client:create_client
 ```
 
 Client được đóng sau khi chạy; không lưu credential trong file, log hoặc câu lệnh. Chạy `verify` sau ingest và khi kiểm tra lại. `traversal` đọc vertex và dependency có giới hạn cho chuỗi K060 → K012 → K002, đối chiếu dữ liệu với projection và báo bằng chứng không chứa credential. Lệnh này không thay thế kiểm thử Search seed hoặc toàn bộ đường schema. Fixture chỉ kiểm chứng adapter và logic đối chiếu cục bộ, chưa chứng minh partition, serialization hoặc khả năng kết nối Cosmos thực tế. Không coi readback fixture là Azure acceptance.
+
+`search-smoke` chỉ chạy khi owner đã cho phép truy cập Search, embedding và graph. Cần `AZURE_SEARCH_ENDPOINT`, `AZURE_SEARCH_INDEX`, `AZURE_OPENAI_ENDPOINT`, tùy chọn `AZURE_OPENAI_EMBEDDING_DEPLOYMENT` và Azure CLI identity có quyền đọc index và gọi deployment embedding tương ứng với model/vector của index. Lệnh dùng một câu hỏi synthetic, một embedding call và hybrid Search, rồi báo seed, K-ID được chọn, dependency path và giới hạn. Seed phải được tìm thấy trong graph; dependency path chỉ báo những gì thực sự quan sát được, không cam kết Search chọn K060 hay chứng minh relevance. Đây là smoke, không phải development hoặc formal evaluation.
 
 Chuyển T4 yêu cầu pin `gremlinpython==3.8.2` trong manifest và cập nhật lockfile. Cấu hình thực nghiệm được khôi phục là Python 3.13.14, GraphSON V2 và text query có bindings; cài/import driver và test cấu hình client đã đạt trong virtualenv riêng. Đây không phải bảo đảm hỗ trợ của Microsoft và chưa chứng minh kết nối hay serialization với Cosmos thật. Manifest không được sửa trong assignment này. Cần quyền tạo graph, credential data-plane phù hợp và quyền Search/embedding cho kiểm thử synthetic; live acceptance phải đối chiếu từng label, endpoint, constraint, thuộc tính và truy vấn thực.
 

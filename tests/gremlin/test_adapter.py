@@ -10,6 +10,7 @@ from app.integrations.gremlin.adapter import (
 )
 from app.knowledge.graph.projection import project
 from app.integrations.gremlin.tool import verify_traversal
+from app.integrations.gremlin.search_smoke import verify_search_graph
 
 
 class FixtureTransport:
@@ -174,4 +175,24 @@ def test_search_and_gremlin_adapters_execute_retrieval_together():
         assert "withdrawal" in search_transport.bodies[0]["search"]
         assert search_transport.bodies[0]["vectorQueries"][0]["vector"] == [0.1, 0.2, 0.3]
         assert any(len(path["path"]) == 2 and path["path"][-1]["target"].endswith(":K002") for path in result.paths)
+        report = await verify_search_graph(search, CosmosTraversal(transport, graph["target"], graph["version"]), lambda _: 1)
+        assert "K060" in report["seed_evidence"][0]["selected_seeds"]
+        assert {"K060", "K012", "K002"}.issubset(report["selected_ids"])
+        assert any(len(path["path"]) == 2 for path in report["dependency_paths"])
+    asyncio.run(check())
+
+
+def test_search_smoke_fails_when_no_seed_is_returned():
+    from app.contracts.models import RetrievalResult
+
+    class EmptySearch:
+        async def retrieve(self, request):
+            return RetrievalResult(items=())
+
+    async def check():
+        graph = project()
+        traversal = CosmosTraversal(FixtureTransport(), graph["target"], graph["version"])
+        with pytest.raises(ValueError, match="graph-resolved seed"):
+            await verify_search_graph(EmptySearch(), traversal, lambda _: 1)
+
     asyncio.run(check())

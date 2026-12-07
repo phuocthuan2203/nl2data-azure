@@ -11,4 +11,6 @@ Driver thật cũng được kiểm qua wire giả lập: request có MIME Graph
 
 Lệnh `traversal` chuẩn bị kiểm chứng bounded read cho K060 → K012 → K002 và so sánh vertex cùng toàn bộ dependency với canonical. Fixture chứng minh lệnh phát hiện role bị thay đổi; bộ graph/Search đạt 33 passed, 2 skipped. Chưa chạy lệnh này trên Azure và chưa có kiểm chứng Search seed live.
 
+Lệnh `search-smoke` chuẩn bị hybrid Search và embedding qua Azure CLI identity, nối seed tới Gremlin traversal với một câu hỏi synthetic; báo seed, K-ID, dependency path và giới hạn quan sát được. Fixture kiểm chuỗi dependency và trường hợp không có seed; bộ graph/Search đạt 34 passed, 2 skipped, Ruff đạt. Chưa gọi Search, embedding hoặc Gremlin live; lệnh không đánh giá relevance.
+
 Chưa tạo graph hay chạy live. Cần owner cho phép tạo graph riêng với partition `/partition`, ingest và readback, cấp credential data-plane và quyền Search/embedding cho truy vấn synthetic. Chưa có counts, traversal hoặc Search live để báo cáo.
