@@ -1,6 +1,8 @@
 """Search-seeded, directed graph retrieval with bounded prerequisite closure."""
 
 import json
+import re
+from itertools import chain
 from dataclasses import dataclass
 
 from app.contracts.models import KnowledgeItem, Relationship, RetrievalResult
@@ -34,6 +36,7 @@ class DetailedRetrieval:
     paths: tuple[dict, ...]
     missing: tuple[str, ...]
     tokens: int
+    provenance: dict
 
 
 class GraphRetriever:
@@ -82,8 +85,10 @@ class GraphRetriever:
                     seen_seeds.add(item.knowledge_id)
         # Search similarity is not evidence that a need has been fully satisfied.
         missing.extend(f"coverage_unverified:{need}" for need in needs)
-        cache, edges_cache, calls = {}, {}, 0
+        cache, edges_cache, traversal_cache, calls = {}, {}, {}, 0
         paths = []
+        expansion_paths, pending = {}, []
+        search_words = {word for word in re.findall(r"[a-z0-9]+", " ".join((request.question, *needs)).lower()) if len(word) >= 4 and word not in {"what", "which", "that", "with", "from", "show", "need", "original", "question"}}
 
         async def get(identifier):
             nonlocal calls
@@ -97,16 +102,26 @@ class GraphRetriever:
                 cache[identifier] = node
             return cache[identifier]
 
-        async def edges(identifier):
+        async def traverse(identifier, label, direction, limit):
             nonlocal calls
-            if identifier not in edges_cache:
+            key = (identifier, label, direction, limit)
+            if key not in traversal_cache:
                 if calls >= cfg.graph_calls:
                     raise Limit("graph_call_budget")
                 calls += 1
-                rows, more = await self.graph.edges(identifier, "DEPENDS_ON", "out", cfg.edges_per_node)
+                rows, more = await self.graph.edges(identifier, label, direction, limit)
+                endpoint = "source" if direction == "out" else "target"
+                if len(rows) > limit or any(row["label"] != label or row[endpoint] != identifier or not row["source"].startswith(scope + ":") or not row["target"].startswith(scope + ":") for row in rows):
+                    raise ValueError("Invalid graph traversal response")
+                traversal_cache[key] = rows, more
+            return traversal_cache[key]
+
+        async def edges(identifier):
+            if identifier not in edges_cache:
+                rows, more = await traverse(identifier, "DEPENDS_ON", "out", cfg.edges_per_node)
                 if more:
                     raise Limit("dependency_edge_budget")
-                if any(row["label"] != "DEPENDS_ON" or row["source"] != identifier or not row["target"].startswith(f"{scope}:KnowledgeUnit:") for row in rows):
+                if any(not row["target"].startswith(f"{scope}:KnowledgeUnit:") for row in rows):
                     raise ValueError("Invalid dependency edge")
                 edges_cache[identifier] = rows
             return edges_cache[identifier]
@@ -114,7 +129,8 @@ class GraphRetriever:
         selected = {}
         selected_paths = []
         tokens = 0
-        for seed in seeds:
+        candidates = (KnowledgeItem(knowledge_id=key, content="", rank=1, provenance="") for key in pending)
+        for seed in chain(seeds, candidates):
             identifier = f"{scope}:KnowledgeUnit:{seed.knowledge_id}"
             closure, closure_paths, visiting, omitted = {}, [], set(), []
 
@@ -131,6 +147,10 @@ class GraphRetriever:
                 if node_id != f'{scope}:KnowledgeUnit:{props["knowledge_id"]}':
                     raise ValueError("Knowledge identity mismatch")
                 dependencies = await edges(node_id)
+                actual = {edge["target"].rsplit(":", 1)[-1]: edge["properties"]["role"] for edge in dependencies}
+                expected = {dep["knowledge_id"]: dep["role"] for dep in props["content"]["dependencies"]}
+                if len(actual) != len(dependencies) or actual != expected:
+                    raise Limit(f"dependency_mismatch:{props['knowledge_id']}")
                 overview = props["content"]["classification"] == "authoritative entity definition / schema-enforced primary-key grain"
                 for edge in dependencies:
                     role = edge["properties"]["role"]
@@ -159,14 +179,73 @@ class GraphRetriever:
                 selected, tokens = combined, cost
                 selected_paths.extend(closure_paths)
                 missing.extend(omitted)
-                paths.append({"seed": seed.knowledge_id, "path": []})
+                paths.append({"seed": seed.knowledge_id, "path": expansion_paths.get(seed.knowledge_id, [])})
             except Limit as error:
                 limits.append(str(error))
                 missing.append(f"incomplete_seed:{seed.knowledge_id}:{error}")
+                continue
+
+            # Shared columns yield candidates, never semantic relationships. Only
+            # columns explicitly mentioned by table or field are expanded.
+            if seed.knowledge_id in expansion_paths:
+                continue
+            try:
+                mappings, more = await traverse(identifier, "USES_COLUMN", "out", cfg.edges_per_node)
+                if more:
+                    limits.append("mapping_edge_budget")
+                    continue
+                for mapping in mappings:
+                    column = mapping["target"]
+                    name = column.rsplit(":", 1)[-1]
+                    parts = name.split(".")
+                    if len(parts) != 3:
+                        raise ValueError("Invalid column identity")
+                    table, field = parts[1], parts[2]
+                    terms = set(re.findall(r"[a-z0-9]+", field.lower())) - {"id"}
+                    if table.lower() not in search_words and not (terms & search_words):
+                        continue
+                    column_node = await get(column)
+                    if column_node is None or column_node["label"] != "Column":
+                        raise ValueError("Missing mapped column")
+                    mapping_path = [{"source": identifier, "relation": "USES_COLUMN", "target": column}]
+                    paths.append({"seed": seed.knowledge_id, "path": mapping_path})
+                    if cfg.depth < 2:
+                        continue
+                    reverse, more = await traverse(column, "USES_COLUMN", "in", cfg.hub_limit)
+                    if more:
+                        limits.append(f"shared_column_hub:{name}")
+                        continue
+                    for direction in ("out", "in"):
+                        references, more = await traverse(column, "REFERENCES", direction, cfg.edges_per_node)
+                        if more:
+                            limits.append("reference_edge_budget")
+                            continue
+                        for edge in references:
+                            paths.append({"seed": seed.knowledge_id, "path": mapping_path + [{
+                                "source": edge["source"], "relation": "REFERENCES", "target": edge["target"],
+                                "direction": direction, "constraint": edge["properties"]["constraint"],
+                                "position": edge["properties"]["position"]}]})
+                    for edge in reverse:
+                        candidate_id = edge["source"]
+                        candidate_key = candidate_id.rsplit(":", 1)[-1]
+                        if candidate_key in seen_seeds or candidate_id in selected or candidate_key in expansion_paths:
+                            continue
+                        node = await get(candidate_id)
+                        if node is None or node["label"] != "KnowledgeUnit":
+                            raise ValueError("Missing reverse mapping knowledge")
+                        words = set(re.findall(r"[a-z0-9]+", node["properties"]["content"]["statement"].lower()))
+                        if len(words & search_words) < 2:
+                            continue
+                        expansion_paths[candidate_key] = mapping_path + [{"source": candidate_id, "relation": "USES_COLUMN", "target": column, "direction": "in", "reason": "query_term_overlap_candidate"}]
+                        pending.append(candidate_key)
+            except Limit as error:
+                limits.append(str(error))
+                missing.append(f"expansion_incomplete:{seed.knowledge_id}:{error}")
         paths.extend(selected_paths)
         items = _items(selected, edges_cache)
         result = RetrievalResult(items=tuple(items), queries=tuple(queries), limits_reached=tuple(dict.fromkeys(limits + missing)))
-        return DetailedRetrieval(result, tuple(evidence), tuple(paths), tuple(missing), tokens)
+        provenance = {node["properties"]["knowledge_id"]: node["properties"]["provenance"] for node in selected.values()}
+        return DetailedRetrieval(result, tuple(evidence), tuple(paths), tuple(missing), tokens, provenance)
 
 
 class Limit(Exception):
@@ -180,10 +259,12 @@ def _items(selected, edges_cache):
         selected_edges = [e for e in edges_cache.get(node["id"], []) if e["target"] in selected]
         dependencies = {e["target"].rsplit(":", 1)[-1] for e in selected_edges}
         content = dict(properties["content"])
-        content["dependencies"] = [d for d in content["dependencies"] if d["knowledge_id"] in dependencies]
+        content["dependencies"] = [{"knowledge_id": d["knowledge_id"], "role": d["role"]} for d in content["dependencies"] if d["knowledge_id"] in dependencies]
+        provenance = properties["provenance"]
+        provenance_reference = {key: provenance[key] for key in ("canonical_release", "canonical_file", "knowledge_id")}
         relationships = tuple(Relationship(source_id=properties["knowledge_id"], relation="depends_on", target_id=e["target"].rsplit(":", 1)[-1]) for e in selected_edges)
         items.append(KnowledgeItem(knowledge_id=properties["knowledge_id"], rank=rank,
-                                   content=_json(content), provenance=_json(properties["provenance"]),
+                                   content=_json(content), provenance=_json(provenance_reference),
                                    relationships=relationships))
     return items
 
