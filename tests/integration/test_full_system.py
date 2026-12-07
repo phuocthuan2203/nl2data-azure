@@ -83,6 +83,8 @@ class Model:
                 sql = "SELECT sum(amount) FROM example"
             result = Plan(decision="PROCEED", sql=sql, reason="fixture")
         else:
+            ids = {item["knowledge_id"] for item in payload["knowledge"]["items"]}
+            assert {"K060", "K012", "K002"} <= ids
             sql = payload["sql"]
             if question == "quota" and "sum" in sql and not history:
                 verdict = "CLARIFY"
@@ -112,7 +114,34 @@ def test_both_engines_http_and_durable_evidence():
     executor = PostgresSqlExecutor(ExecutorConfig(target="financial", database="financial",
         conninfo=f"host=127.0.0.1 port={int(PORT)} dbname=financial user=wp07_reader"))
     def models(recorder, parent=None):
-        return Model()
+        from app.integrations.llm import AzureModels
+
+        class RecordedFixtureModel:
+            def __init__(self):
+                async def create(**body):
+                    schema = body["response_format"]["json_schema"]["schema"]
+                    output_type = {"IntentAssessment": IntentAssessment, "Plan": Plan,
+                                   "Validation": Validation}[schema["title"]]
+                    output, _ = await Model().invoke_typed(
+                        SimpleNamespace(content=body["messages"][0]["content"]), output_type)
+                    return SimpleNamespace(
+                        choices=[SimpleNamespace(message=SimpleNamespace(
+                            refusal=None, content=output.model_dump_json()), finish_reason="stop")],
+                        usage=SimpleNamespace(prompt_tokens=10, completion_tokens=2),
+                        _request_id="synthetic")
+
+                client = SimpleNamespace(chat=SimpleNamespace(
+                    completions=SimpleNamespace(create=create)))
+                self.recorded = AzureModels(client, recorder, max_attempts=1,
+                                            parent_span_id=parent)
+
+            async def invoke(self, request):
+                return await Model().invoke(request)
+
+            async def invoke_typed(self, request, output_type):
+                return await self.recorded.invoke_typed(request, output_type)
+
+        return RecordedFixtureModel()
     def search(recorder):
         return EvidenceSearchRetriever(SearchTransport(), lambda _: None, recorder, count_tokens, mode="lexical")
     def graph_search(recorder):
@@ -178,6 +207,11 @@ def test_both_engines_http_and_durable_evidence():
         correction_id, correction = submit("proposed", "correction")
         assert correction["status"].lower() == "completed", correction
         evidence = client.get(f"/api/runs/{correction_id}/evidence").json()
+        model_spans = [s for s in evidence["spans"] if s["operation"] == "model.invoke"]
+        assert [s["attributes"]["prompt_id"] for s in model_spans].count("planner") == 2
+        assert [s["attributes"]["prompt_id"] for s in model_spans].count("validator") == 2
+        assert len(evidence["usage"]) == evidence["usage_summary"]["chat_attempts"] == 5
+        assert evidence["usage_summary"]["chat_invocations"] == 5
         assert evidence["profile"]["knowledge_version"] == "i1-financial-v1"
         sql_spans = [s for s in evidence["spans"] if s["operation"] == "sql.execute"]
         assert len(sql_spans) == 2
