@@ -91,7 +91,8 @@ def create_app():
         if mode == "schema-only":
             return SchemaOnlyRetriever()
         return EvidenceSearchRetriever(transport, lambda span: models(recorder, span), recorder,
-                                       lambda value: len(encoding.encode(value)), search_config)
+                                       lambda value: len(encoding.encode(value)), search_config,
+                                       implementation_version=source_version)
 
     schema = Path("data/financial/schema/schema.sql").read_text(encoding="utf-8")
     executor_config = ExecutorConfig(target="financial", conninfo=os.environ["NL2DATA_FINANCIAL_CONNINFO"])

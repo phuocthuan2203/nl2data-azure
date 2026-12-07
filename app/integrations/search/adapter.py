@@ -170,17 +170,19 @@ class EvidenceSearchRetriever:
     """Compose a run-scoped search with an embedder bound to its retrieval span."""
 
     def __init__(self, transport, embedder_for_span, recorder, count_tokens,
-                 config=SearchConfig(), mode="hybrid"):
+                 config=SearchConfig(), mode="hybrid", implementation_version="unknown"):
         self.transport = transport
         self.embedder_for_span = embedder_for_span
         self.recorder = recorder
         self.count_tokens = count_tokens
         self.config = config
         self.mode = mode
+        self.implementation_version = implementation_version
 
     async def retrieve(self, request: RetrievalRequest) -> RetrievalResult:
         async with self.recorder.span("retrieval", attributes={
-            "target": request.target, "knowledge_version": request.knowledge_version
+            "target": request.target, "knowledge_version": request.knowledge_version,
+            "implementation_version": self.implementation_version
         }) as span:
             retriever = AzureSearchRetriever(
                 self.transport, self.embedder_for_span(span.span_id), self.recorder.run_id,
@@ -189,6 +191,10 @@ class EvidenceSearchRetriever:
             result = await retriever.retrieve(request)
             span.event("retrieval", {
                 "knowledge_ids": [item.knowledge_id for item in result.items],
+                "queries": list(result.queries),
+                "items": [{"knowledge_id": item.knowledge_id, "rank": item.rank,
+                           "score": item.score, "provenance": item.provenance}
+                          for item in result.items],
                 "limits_reached": list(result.limits_reached),
             })
             return result
