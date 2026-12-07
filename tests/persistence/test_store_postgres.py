@@ -15,6 +15,7 @@ from app.contracts.models import (
     Column,
     ExecutionProfile,
     ExecutionStatus,
+    MessageRecord,
     QueryResult,
     ResultRecord,
     RunContext,
@@ -83,6 +84,17 @@ def test_migration_and_round_trip():
             status="ok",
             started_at=datetime.now(UTC),
         )
+        message = MessageRecord(
+            message_id=uuid4(),
+            run_id=run_id,
+            role="user",
+            content="question",
+            created_at=datetime.now(UTC),
+        )
+        await store.save_message(message)
+        assert await store.get_messages("owner", run_id) == [message]
+        with pytest.raises(LookupError):
+            await store.get_messages("other", run_id)
         await store.save_span(span)
         usage = Usage(
             invocation_id=uuid4(),

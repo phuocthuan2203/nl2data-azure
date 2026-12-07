@@ -142,6 +142,26 @@ class Store:
                 completed_at=row.completed_at,
             )
 
+    async def get_messages(self, owner_id: str, run_id: UUID) -> list[MessageRecord]:
+        async with self.sessions() as session:
+            found = await session.scalar(
+                select(Run.run_id).where(Run.run_id == run_id, Run.owner_id == owner_id)
+            )
+            if found is None:
+                raise LookupError("run not found")
+            rows = (await session.scalars(select(Message).where(Message.run_id == run_id))).all()
+            messages = [MessageRecord.model_validate(row.data) for row in rows]
+            return sorted(messages, key=lambda message: (message.created_at, message.message_id))
+
+    async def get_result_reference(self, owner_id: str, run_id: UUID) -> UUID | None:
+        async with self.sessions() as session:
+            row = await session.scalar(
+                select(Run).where(Run.run_id == run_id, Run.owner_id == owner_id)
+            )
+            if row is None:
+                raise LookupError("run not found")
+            return row.result_reference
+
     async def get_evidence(
         self, owner_id: str, run_id: UUID
     ) -> tuple[list[TraceSpan], list[Usage]]:

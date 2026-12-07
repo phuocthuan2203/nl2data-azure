@@ -22,7 +22,7 @@ from app.contracts.models import (
     StartRequest,
 )
 from app.contracts.ports import Engine
-from app.persistence.schema import Message, Run
+from app.persistence.schema import Message, Result, Run
 from app.persistence.store import Store
 
 
@@ -296,7 +296,36 @@ class RunManager:
             row = await session.scalar(select(Run).where(Run.run_id == run_id).with_for_update())
             if row is None or row.status != RunStatus.PROCESSING:
                 return
+            delivered_id = result.response.delivered_result_id if result.response else None
+            references = {value for value in (result.result_reference, delivered_id) if value}
+            invalid_reference = (
+                result.result_reference is not None
+                and delivered_id is not None
+                and result.result_reference != delivered_id
+            )
+            for reference in references:
+                referenced = await session.scalar(
+                    select(Result).where(Result.result_id == reference, Result.run_id == run_id)
+                )
+                if (
+                    referenced is None
+                    or not referenced.data["is_selected"]
+                    or (reference == delivered_id and not referenced.data["is_delivered"])
+                ):
+                    invalid_reference = True
+            if invalid_reference:
+                result = EngineResult(
+                    run_id=run_id,
+                    status=RunStatus.FAILED,
+                    outcome_reason="invalid_result_reference",
+                    error=ErrorInfo(
+                        code="invalid_result_reference",
+                        message="Selected result is unavailable",
+                        stage="run_manager",
+                    ),
+                )
             row.status = result.status
+            row.result_reference = result.result_reference
             row.outcome_reason = result.outcome_reason
             row.response = result.response.model_dump(mode="json") if result.response else None
             row.error = result.error.model_dump(mode="json") if result.error else None

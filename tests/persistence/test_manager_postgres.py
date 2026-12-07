@@ -298,6 +298,14 @@ def test_capacity_timeout_delivery_and_linkage():
                     await release.wait()
                 if context.original_question == "timeout":
                     await asyncio.Event().wait()
+                if context.original_question == "invalid":
+                    return EngineResult(
+                        run_id=context.run_id,
+                        status=RunStatus.COMPLETED,
+                        action=Action.ANSWER,
+                        response=ResponseContent(message="done"),
+                        result_reference=uuid4(),
+                    )
                 result_id = uuid4()
                 query = QueryResult(
                     columns=(Column(name="v", database_type="int"),),
@@ -322,6 +330,7 @@ def test_capacity_timeout_delivery_and_linkage():
                     status=RunStatus.COMPLETED,
                     action=Action.ANSWER,
                     response=ResponseContent(message="done", delivered_result_id=result_id),
+                    result_reference=result_id,
                 )
 
             async def resume(self, context):
@@ -353,6 +362,9 @@ def test_capacity_timeout_delivery_and_linkage():
         release.set()
         await wait_for(first.run_id, RunStatus.COMPLETED)
         delivered = await manager.result("owner", first.run_id)
+        assert await store.get_result_reference("owner", first.run_id) == delivered.result_id
+        with pytest.raises(LookupError):
+            await store.get_result_reference("other", first.run_id)
         assert decode_value(delivered.result.rows[0][0]) == 9
         with pytest.raises(LookupError):
             await manager.result("other", first.run_id)
@@ -360,6 +372,10 @@ def test_capacity_timeout_delivery_and_linkage():
             await manager.evidence("other", first.run_id)
         failed = await wait_for(second.run_id, RunStatus.FAILED)
         assert failed.error.code == "TimeoutError" and failed.terminal_action is None
+        invalid = await manager.start("owner", request("invalid"))
+        failed_reference = await wait_for(invalid.run_id, RunStatus.FAILED)
+        assert failed_reference.outcome_reason == "invalid_result_reference"
+        assert failed_reference.terminal_action is None
         span_id = uuid4()
         await store.save_span(
             TraceSpan(

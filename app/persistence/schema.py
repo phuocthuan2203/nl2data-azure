@@ -21,6 +21,7 @@ class Run(Base):
     terminal_action: Mapped[str | None] = mapped_column(String)
     outcome_reason: Mapped[str | None] = mapped_column(Text)
     response: Mapped[dict | None] = mapped_column(JSONB)
+    result_reference: Mapped[PyUUID | None] = mapped_column(UUID(as_uuid=True))
     error: Mapped[dict | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
