@@ -275,12 +275,25 @@ async def main():
             # Recheck all documents just before upload. Never overwrite a mismatch.
             latest_missing = {d["id"] for d in missing_documents(docs, read_rows(cred))}
             if doc["id"] in latest_missing:
-                result = request(cred, "POST", f"/indexes/{INDEX}/docs/index",
-                                 upload_payload([doc], {doc["id"]: vector}))
-                verify_upload(result, {doc["id"]})
+                for attempt in range(4):
+                    try:
+                        result = request(cred, "POST", f"/indexes/{INDEX}/docs/index",
+                                         upload_payload([doc], {doc["id"]: vector}))
+                        verify_upload(result, {doc["id"]})
+                        break
+                    except RuntimeError as exc:
+                        if str(exc) != "Search HTTP 503" or attempt == 3:
+                            raise
+                        delay = 30 * (2 ** attempt)
+                        print(f"Search 503; waiting {delay}s before checking readback", flush=True)
+                        await asyncio.sleep(delay)
+                        latest = {d["id"] for d in missing_documents(docs, read_rows(cred))}
+                        if doc["id"] not in latest:
+                            break
             state["uploads"].append(doc["id"])
             write_state(STATE, state)
             print(f"verified upload {doc['id']}; attempts {len(state['attempts'])}/{LIMIT}", flush=True)
+            await asyncio.sleep(12)
         remaining = missing_documents(docs, read_rows(cred))
         if remaining:
             raise RuntimeError(f"Readback incomplete: {len(remaining)} documents missing")
