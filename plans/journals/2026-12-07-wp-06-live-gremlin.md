@@ -9,4 +9,6 @@ Python 3.13.14 cài và import `gremlinpython==3.8.2` trong virtualenv riêng; t
 
 Driver thật cũng được kiểm qua wire giả lập: request có MIME GraphSON V2, text query và bindings tách riêng; `DriverTransport` thu đủ kết quả từ response 206 rồi 200. Hai test client/transport đạt trong virtualenv driver riêng. Wire giả lập không kiểm tra TLS, xác thực, ngữ nghĩa Gremlin hay response thực của Cosmos.
 
+Lệnh `traversal` chuẩn bị kiểm chứng bounded read cho K060 → K012 → K002 và so sánh vertex cùng toàn bộ dependency với canonical. Fixture chứng minh lệnh phát hiện role bị thay đổi; bộ graph/Search đạt 33 passed, 2 skipped. Chưa chạy lệnh này trên Azure và chưa có kiểm chứng Search seed live.
+
 Chưa tạo graph hay chạy live. Cần owner cho phép tạo graph riêng với partition `/partition`, ingest và readback, cấp credential data-plane và quyền Search/embedding cho truy vấn synthetic. Chưa có counts, traversal hoặc Search live để báo cáo.

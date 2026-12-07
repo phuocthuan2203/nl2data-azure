@@ -5,8 +5,34 @@ import asyncio
 import importlib
 import json
 
-from app.integrations.gremlin.adapter import CosmosGremlinGraph, DriverTransport, compare
+from app.integrations.gremlin.adapter import CosmosGremlinGraph, CosmosTraversal, DriverTransport, compare
 from app.knowledge.graph.projection import project
+
+
+async def verify_traversal(traversal, graph):
+    """Check a bounded prerequisite chain against the canonical projection."""
+    prefix = f"{graph['target']}:{graph['version']}:KnowledgeUnit:"
+    nodes = {node["id"]: node for node in graph["vertices"]}
+    evidence = []
+    for source, destination in (("K060", "K012"), ("K012", "K002")):
+        source_id, destination_id = prefix + source, prefix + destination
+        actual_node = await traversal.get(source_id)
+        if actual_node != nodes[source_id]:
+            raise ValueError(f"Traversal vertex mismatch: {source}")
+        expected = sorted((edge for edge in graph["edges"] if edge["source"] == source_id
+                           and edge["label"] == "DEPENDS_ON"), key=lambda edge: edge["id"])
+        actual, truncated = await traversal.edges(source_id, "DEPENDS_ON", "out", 60)
+        if truncated or actual != expected:
+            raise ValueError(f"Traversal dependencies mismatch: {source}")
+        matching = [edge for edge in actual if edge["target"] == destination_id]
+        role = "supported semantic/schema prerequisite"
+        if len(matching) != 1 or matching[0]["properties"].get("role") != role:
+            raise ValueError(f"Expected prerequisite missing: {source} -> {destination}")
+        evidence.append({"source": source, "target": destination, "role": role,
+                         "outgoing_dependencies": len(actual)})
+    if await traversal.get(prefix + "K002") != nodes[prefix + "K002"]:
+        raise ValueError("Traversal vertex mismatch: K002")
+    return {"target": graph["target"], "version": graph["version"], "dependencies": evidence}
 
 
 async def run(mode, factory):
@@ -22,6 +48,9 @@ async def run(mode, factory):
         adapter = CosmosGremlinGraph(DriverTransport(client), graph["target"], graph["version"])
         if mode == "ingest":
             result = await adapter.ingest(graph)
+        elif mode == "traversal":
+            result = await verify_traversal(CosmosTraversal(adapter.transport, graph["target"],
+                                                             graph["version"]), graph)
         else:
             result = await adapter.read()
             compare(graph, result)
@@ -33,7 +62,7 @@ async def run(mode, factory):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("project", "ingest", "verify"))
+    parser.add_argument("mode", choices=("project", "ingest", "verify", "traversal"))
     parser.add_argument("--client-factory", help="caller-owned module:function returning a connected client")
     args = parser.parse_args()
     if args.mode != "project" and not args.client_factory:

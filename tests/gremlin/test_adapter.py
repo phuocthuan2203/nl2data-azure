@@ -9,6 +9,7 @@ from app.integrations.gremlin.adapter import (
     CosmosGremlinGraph, CosmosTraversal, compare,
 )
 from app.knowledge.graph.projection import project
+from app.integrations.gremlin.tool import verify_traversal
 
 
 class FixtureTransport:
@@ -116,6 +117,23 @@ def test_bounded_gremlin_traversal():
         assert len(edges) == 2 and truncated
         with pytest.raises(ValueError, match="scope"):
             await traversal.get("other:wrong:KnowledgeUnit:K060")
+    asyncio.run(check())
+
+
+def test_traversal_verifier_rejects_missing_or_modified_dependencies():
+    async def check():
+        graph, transport = project(), FixtureTransport()
+        await CosmosGremlinGraph(transport, graph["target"], graph["version"]).ingest(graph)
+        traversal = CosmosTraversal(transport, graph["target"], graph["version"])
+        report = await verify_traversal(traversal, graph)
+        assert [(item["source"], item["target"]) for item in report["dependencies"]] == [
+            ("K060", "K012"), ("K012", "K002")
+        ]
+        edge = next(edge for edge in transport.edges.values()
+                    if edge["outV"].endswith(":K060") and edge["inV"].endswith(":K012"))
+        edge["properties"]["payload"] = json.dumps({"role": "wrong"})
+        with pytest.raises(ValueError, match="dependencies mismatch"):
+            await verify_traversal(traversal, graph)
     asyncio.run(check())
 
 
