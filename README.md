@@ -12,10 +12,11 @@ Repository này khởi đầu quá trình chuyển đổi trong tháng 12/2026, 
 
 ## Giai đoạn hiện tại
 
-Thiết kế và kế hoạch triển khai I1 đã được chấp nhận; dự án đang chuẩn bị vận hành các worker độc lập. Chưa bắt đầu triển khai ứng dụng.
+Thiết kế và kế hoạch I1 đã được chấp nhận; nền tảng Python và hợp đồng dùng chung WP-00 đang được triển khai.
 
 ## Tài liệu dự án
 
+- [Hợp đồng dùng chung và chạy cục bộ](docs/01-shared-contracts.md)
 - [Danh mục tài sản](docs/transition/asset-inventory.md)
 - [Bài học triển khai](docs/transition/implementation-lessons.md)
 - [Nguyên tắc vận hành](AGENTS.md)
