@@ -8,16 +8,16 @@
 uv run python -m app.integrations.gremlin.tool project > /tmp/financial-graph.json
 ```
 
-Sau khi owner cho phép ghi vào graph đã chuẩn bị với partition key `/partition`, caller cung cấp module factory trả về client đã kết nối, cấu hình GraphSON v2 và quyền phù hợp; factory tự quản lý credential theo cơ chế được phép. Hai lệnh dưới đây kết nối tài nguyên thực; lệnh đầu ghi dữ liệu:
+Sau khi owner cho phép tạo và ghi graph riêng `nl2data-financial` với partition key `/partition`, cấu hình `COSMOS_GREMLIN_ACCOUNT=azure-experiment-gremlin`, `COSMOS_GREMLIN_DATABASE=nl2data`, `COSMOS_GREMLIN_GRAPH=nl2data-financial` và cấp `COSMOS_GREMLIN_KEY` qua secret manager được owner chọn. Không đưa key vào câu lệnh, Git hoặc hội thoại. Factory chỉ chấp nhận graph riêng này, không trỏ tới graph experiment `knowledge`. Hai lệnh dưới kết nối tài nguyên thực; lệnh đầu ghi dữ liệu:
 
 ```bash
-uv run python -m app.integrations.gremlin.tool ingest --client-factory my_client:create_client
-uv run python -m app.integrations.gremlin.tool verify --client-factory my_client:create_client
+uv run python -m app.integrations.gremlin.tool ingest --client-factory app.integrations.gremlin.client:create_client
+uv run python -m app.integrations.gremlin.tool verify --client-factory app.integrations.gremlin.client:create_client
 ```
 
 Client được đóng sau khi chạy; không lưu credential trong file, log hoặc câu lệnh. Chạy `verify` sau ingest và khi kiểm tra lại. Fixture chỉ kiểm chứng adapter và logic đối chiếu cục bộ, chưa chứng minh driver, partition, serialization hoặc khả năng kết nối Cosmos thực tế. Không coi readback fixture là Azure acceptance.
 
-Microsoft hiện đề xuất `gremlinpython==3.4.13` và GraphSON v2 cho Cosmos Gremlin ([compatibility](https://learn.microsoft.com/en-us/azure/cosmos-db/gremlin/support)); dependency manifest thuộc WP-00 và chưa được thay đổi. Cần chủ sở hữu manifest kiểm thử và pin dependency, kể cả compatibility với Python hiện tại, trước khi dùng live. Cần E4 và quyền/chi phí được owner xác nhận; live acceptance phải xác nhận số lượng theo label, endpoint, constraint và mọi thuộc tính, cùng truy vấn graph/search thực.
+Chuyển T4 yêu cầu pin `gremlinpython==3.8.2` trong manifest và cập nhật lockfile. Cấu hình thực nghiệm được khôi phục là Python 3.13.14, GraphSON V2 và text query có bindings; cài/import driver và test cấu hình client đã đạt trong virtualenv riêng. Đây không phải bảo đảm hỗ trợ của Microsoft và chưa chứng minh kết nối hay serialization với Cosmos thật. Manifest không được sửa trong assignment này. Cần quyền tạo graph, credential data-plane phù hợp và quyền Search/embedding cho kiểm thử synthetic; live acceptance phải đối chiếu từng label, endpoint, constraint, thuộc tính và truy vấn thực.
 
 Kiểm tra resolver riêng với Python 3.13.14 cho `gremlinpython==3.4.13` chọn `aenum==2.2.6`, `isodate==0.7.2`, `six==1.17.0` và `tornado==5.1.1`. Thử cài vào virtualenv tạm thất bại khi build Tornado 5.1.1 với lỗi SSL module; vì vậy chưa xác nhận driver chạy được trong runtime này. Đây là bằng chứng build cục bộ, không khẳng định nguyên nhân gốc hay đề xuất tự đổi version/manifest.
 
