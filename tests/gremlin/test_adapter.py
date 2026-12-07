@@ -6,6 +6,7 @@ import pytest
 
 from app.integrations.gremlin.adapter import (
     ADD_EDGE, ADD_VERTEX, EDGES, VERTICES, GET_VERTEX, GET_IN_EDGES, GET_OUT_EDGES,
+    COUNT_VERTICES, COUNT_EDGES,
     CosmosGremlinGraph, CosmosTraversal, compare,
 )
 from app.knowledge.graph.projection import project
@@ -20,6 +21,10 @@ class FixtureTransport:
         self.writes = 0
 
     async def submit(self, query, bindings):
+        if query == COUNT_VERTICES:
+            return [len(self.vertices)]
+        if query == COUNT_EDGES:
+            return [len(self.edges)]
         p = bindings["p"]
         if query == VERTICES:
             return copy.deepcopy([v for v in self.vertices.values() if v["properties"]["partition"][0]["value"] == p])
@@ -80,6 +85,20 @@ def test_ingestion():
 
 def test_mismatch():
     asyncio.run(check_detects_property_and_endpoint_changes_without_writing())
+
+
+def test_dedicated_graph_detects_other_partitions():
+    async def check():
+        graph, transport = project(), FixtureTransport()
+        adapter = CosmosGremlinGraph(transport, graph["target"], graph["version"])
+        await adapter.ingest(graph)
+        await adapter.assert_dedicated(await adapter.read())
+        transport.vertices["other"] = {"id": "other", "label": "foreign",
+                                       "properties": {"partition": [{"value": "other"}]}}
+        with pytest.raises(ValueError, match="vertices count"):
+            await adapter.assert_dedicated(await adapter.read())
+        assert transport.writes == 558
+    asyncio.run(check())
 
 
 def test_resumes_partial_ingestion_and_rejects_bad_scope():

@@ -13,4 +13,6 @@ Lệnh `traversal` chuẩn bị kiểm chứng bounded read cho K060 → K012 �
 
 Lệnh `search-smoke` chuẩn bị hybrid Search và embedding qua Azure CLI identity, nối seed tới Gremlin traversal với một câu hỏi synthetic; báo seed, K-ID, dependency path và giới hạn quan sát được. Fixture kiểm chuỗi dependency và trường hợp không có seed; bộ graph/Search đạt 34 passed, 2 skipped, Ruff đạt. Chưa gọi Search, embedding hoặc Gremlin live; lệnh không đánh giá relevance.
 
+Đã bổ sung count toàn graph trước/sau ingest và khi verify để phát hiện partition khác, thay vì suy số lượng toàn graph từ readback một partition. Fixture kiểm dữ liệu ngoài scope và không ghi thêm; 35 passed, 2 skipped, Ruff đạt. Count và format edge vẫn cần kiểm tra live; các phép kiểm không phải transaction.
+
 Chưa tạo graph hay chạy live. Cần owner cho phép tạo graph riêng với partition `/partition`, ingest và readback, cấp credential data-plane và quyền Search/embedding cho truy vấn synthetic. Chưa có counts, traversal hoặc Search live để báo cáo.

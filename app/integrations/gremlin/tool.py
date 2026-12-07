@@ -48,7 +48,9 @@ async def run(mode, factory):
     try:
         adapter = CosmosGremlinGraph(DriverTransport(client), graph["target"], graph["version"])
         if mode == "ingest":
+            await adapter.assert_dedicated(await adapter.read())
             result = await adapter.ingest(graph)
+            await adapter.assert_dedicated(await adapter.read())
         elif mode == "traversal":
             result = await verify_traversal(CosmosTraversal(adapter.transport, graph["target"],
                                                              graph["version"]), graph)
@@ -61,6 +63,7 @@ async def run(mode, factory):
         else:
             result = await adapter.read()
             compare(graph, result)
+            await adapter.assert_dedicated(result)
             result = {"vertices": len(result["vertices"]), "edges": len(result["edges"])}
         print(json.dumps(result, sort_keys=True))
     finally:
