@@ -43,3 +43,23 @@ def test_foreign_keys_preserve_direction_and_constraint_components():
         assert (parent["schema_name"], parent["table_name"], parent["column_name"]) == (
             constraint["referenced_schema"], constraint["referenced_table"], constraint["referenced_columns"][position]
         )
+
+
+def test_canonical_release_matches_graph_independently():
+    from app.knowledge.documents.projection import CANONICAL
+
+    graph = project()
+    vertices = {vertex["id"]: vertex for vertex in graph["vertices"]}
+    nodes = {vertex["properties"]["knowledge_id"]: vertex for vertex in graph["vertices"] if vertex["label"] == "KnowledgeUnit"}
+    rows = [json.loads(line) for line in (CANONICAL / "knowledge.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert set(nodes) == {row["knowledge_id"] for row in rows}
+    for row in rows:
+        node = nodes[row["knowledge_id"]]
+        content = node["properties"]["content"]
+        for projected, original in (("statement", "validated_statement"), ("classification", "knowledge_classification"), ("physical_grounding", "physical_grounding"), ("scope", "applicable_conditions_and_scope"), ("permitted_usage", "permitted_usage"), ("usage_conditions", "usage_conditions")):
+            assert content[projected] == row[original]
+        assert node["properties"]["provenance"]["authoritative_provenance"] == row["authoritative_provenance"]
+        dependencies = {vertices[e["target"]]["properties"]["knowledge_id"]: e["properties"]["role"] for e in graph["edges"] if e["label"] == "DEPENDS_ON" and e["source"] == node["id"]}
+        assert dependencies == row["dependency_roles"]
+        mappings = {e["target"].split(":Column:")[1]: e["properties"]["mapping"] for e in graph["edges"] if e["label"] == "USES_COLUMN" and e["source"] == node["id"]}
+        assert mappings == row["physical_grounding"]["columns"]

@@ -372,8 +372,11 @@ class EvidenceGraphRetriever:
         self.retriever, self.recorder = retriever, recorder
 
     async def retrieve(self, request):
+        return (await self.retrieve_detailed(request)).result
+
+    async def retrieve_detailed(self, request, previous=None):
         async with self.recorder.span("graph_retrieval", attributes={"target": request.target, "knowledge_version": request.knowledge_version}) as span:
-            detailed = await self.retriever.retrieve_detailed(request)
+            detailed = await self.retriever.retrieve_detailed(request, previous=previous)
             span.event("graph_retrieval", {
                 "queries": list(detailed.result.queries),
                 "seed_evidence": list(detailed.seed_evidence),
@@ -383,4 +386,4 @@ class EvidenceGraphRetriever:
                 "selected_ids": [item.knowledge_id for item in detailed.result.items],
                 "context_tokens": detailed.tokens,
             })
-            return detailed.result
+            return detailed

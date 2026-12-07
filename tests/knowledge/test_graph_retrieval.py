@@ -240,3 +240,32 @@ def test_budget_accounts_for_complete_shared_result_metadata():
         assert not limited.result.items
         assert "context_token_budget" in limited.result.limits_reached
     asyncio.run(run())
+
+
+def test_history_and_evidence_wrapper_work_together():
+    from uuid import uuid4
+
+    from app.knowledge.graph.history import RetrievalHistory
+    from app.knowledge.graph.retrieval import EvidenceGraphRetriever
+    from app.observability.recorder import EvidenceRecorder
+
+    class Persistence:
+        def __init__(self):
+            self.spans = []
+
+        async def save_span(self, span):
+            self.spans.append(span)
+
+    async def run():
+        graph = MemoryGraph(project())
+        persistence = Persistence()
+        recorder = EvidenceRecorder(persistence, uuid4())
+        first = EvidenceGraphRetriever(GraphRetriever(Search(["K015"]), graph, lambda _: 1), recorder)
+        history = RetrievalHistory("financial", "i1-financial-v1")
+        history = await history.retrieve_next(first, request(question="account district", needs=("account district",)))
+        followup = EvidenceGraphRetriever(GraphRetriever(Search([]), graph, lambda _: 1), recorder)
+        history = await history.retrieve_next(followup, request(question="account district", needs=("account district",)))
+        assert "K015" in {item.knowledge_id for item in history.active.items}
+        assert len([span for span in persistence.spans if span.status == "success"]) == 2
+        assert any(entry["need"] == "history_reuse" for entry in persistence.spans[-1].events[0].payload["seed_evidence"])
+    asyncio.run(run())

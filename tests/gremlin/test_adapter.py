@@ -122,8 +122,8 @@ def test_bounded_gremlin_traversal():
 def test_search_and_gremlin_adapters_execute_retrieval_together():
     from uuid import uuid4
 
-    from app.contracts.models import Interaction, RetrievalRequest
-    from app.integrations.search.adapter import AzureSearchRetriever
+    from app.contracts.models import EmbeddingResponse, Interaction, RetrievalRequest, Usage
+    from app.integrations.search.adapter import AzureSearchRetriever, SearchConfig
     from app.knowledge.documents.projection import project as document_projection
     from app.knowledge.graph.retrieval import GraphRetriever
 
@@ -136,11 +136,17 @@ def test_search_and_gremlin_adapters_execute_retrieval_together():
             doc = next(doc for doc in document_projection() if doc["id"] == "K060")
             return {"value": [{**doc, "embedding_model": "text-embedding-3-small", "@search.score": 1.0}]}
 
+    class Embedder:
+        async def embed(self, request):
+            return EmbeddingResponse(vectors=((0.1, 0.2, 0.3),), usage=Usage(
+                invocation_id=uuid4(), run_id=request.run_id, span_id=uuid4(),
+                model="fixture", deployment="fixture", status="ok"))
+
     async def check():
         graph, transport = project(), FixtureTransport()
         await CosmosGremlinGraph(transport, graph["target"], graph["version"]).ingest(graph)
         search_transport = SearchTransport()
-        search = AzureSearchRetriever(search_transport, None, uuid4(), lambda _: 1, mode="lexical")
+        search = AzureSearchRetriever(search_transport, Embedder(), uuid4(), lambda _: 1, config=SearchConfig(dimensions=3))
         retrieval = GraphRetriever(search, CosmosTraversal(transport, graph["target"], graph["version"]), lambda _: 1)
         request = RetrievalRequest(question="transaction direction", history=(Interaction(clarification="Which?", reply="withdrawal"),), target="financial", knowledge_version="i1-financial-v1", needs=("outgoing transaction",), max_items=12, token_budget=4000)
         result = await retrieval.retrieve_detailed(request)
@@ -148,5 +154,6 @@ def test_search_and_gremlin_adapters_execute_retrieval_together():
         assert "transaction direction" in search_transport.bodies[0]["search"]
         assert "outgoing transaction" in search_transport.bodies[0]["search"]
         assert "withdrawal" in search_transport.bodies[0]["search"]
+        assert search_transport.bodies[0]["vectorQueries"][0]["vector"] == [0.1, 0.2, 0.3]
         assert any(len(path["path"]) == 2 and path["path"][-1]["target"].endswith(":K002") for path in result.paths)
     asyncio.run(check())
