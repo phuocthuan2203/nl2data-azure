@@ -432,6 +432,32 @@ Quyền truy cập dữ liệu, quyền thực thi SQL, kiểm chứng
 ngữ nghĩa và quyền chuyển giao kết quả phải được
 phân biệt rõ ràng.
 
+#### Chính sách xác thực theo môi trường
+
+Trong môi trường phát triển tin cậy, không bắt buộc
+người dùng thực hiện đăng nhập.
+
+Môi trường không yêu cầu xác thực không được công khai
+cho người dùng bên ngoài.
+
+Trong môi trường production, người dùng phải được xác thực
+trước khi sử dụng hệ thống.
+
+Hệ thống phải quản lý quyền sở hữu phiên xử lý và
+bảo đảm người dùng thông thường chỉ có thể truy cập
+các phiên xử lý, câu trả lời, kết quả và trace
+thuộc quyền sở hữu của mình.
+
+Các quyền truy cập phục vụ quản trị và đánh giá
+phải được cấp riêng.
+
+Kiểm tra quyền truy cập phải được thực hiện tại backend,
+không chỉ giới hạn thông tin hiển thị trên giao diện.
+
+Ưu tiên sử dụng cơ chế xác thực có sẵn của nền tảng Azure,
+không xây dựng phân hệ quản lý tài khoản riêng
+nếu không cần thiết.
+
 ### NFR-03 — Khả năng truy vết và quan sát
 
 Mỗi phiên xử lý phải có trace có cấu trúc, phản ánh
@@ -542,6 +568,12 @@ Hệ thống phải cho phép xác định được:
 - Model và cấu hình thực thi.
 - Phiên bản benchmark và phương pháp đánh giá.
 
+Hệ thống phải xác định được định danh và phiên bản nội dung
+prompt được sử dụng trong từng lần gọi LLM.
+
+Lịch sử thay đổi prompt phải được quản lý để phục vụ
+truy vết, tái lập và phân tích kết quả thực nghiệm.
+
 Khả năng tái lập yêu cầu bảo toàn điều kiện thực nghiệm,
 không đồng nghĩa với việc LLM luôn sinh cùng một kết quả.
 
@@ -600,6 +632,27 @@ Tách năng lực hệ thống khỏi cấu hình thực nghiệm.
 
 Không xây dựng framework quản lý cấu hình riêng
 khi không cần thiết.
+
+### NFR-09 — Khả năng xử lý đồng thời
+
+Hệ thống phải hỗ trợ nhiều phiên xử lý độc lập
+hoạt động đồng thời.
+
+Mục tiêu trong phạm vi I1 là hỗ trợ tối thiểu năm
+phiên xử lý hoạt động đồng thời trong điều kiện
+tài nguyên được cấp phát.
+
+Hệ thống phải bảo đảm:
+
+- Cách ly ngữ cảnh, trạng thái và kết quả giữa các phiên.
+- Kiểm soát quyền truy cập phiên xử lý.
+- Giới hạn số phiên thực thi đồng thời thông qua cấu hình.
+- Không để phiên chờ người dùng làm rõ chiếm tài nguyên
+  thực thi không cần thiết.
+- Ghi nhận rõ các lỗi do giới hạn tài nguyên.
+
+Khả năng xử lý đồng thời phải được xác minh
+thông qua kiểm thử tích hợp.
 
 ## 8. Ràng buộc và yêu cầu đánh giá
 

@@ -1,0 +1,55 @@
+{
+  "version": "i1-financial-v1",
+  "dataset_id": "bird_minidev_financial",
+  "approval": {
+    "date": "2026-12-01",
+    "decision_ids": [
+      "BK01",
+      "BK02",
+      "BK03",
+      "BK04",
+      "BK05",
+      "BK06"
+    ],
+    "status": "APPROVED_CANONICAL_SOURCE",
+    "scope": [
+      "baseline_projection_input",
+      "proposed_projection_input",
+      "benchmark_construction"
+    ]
+  },
+  "production_active": false,
+  "account_date_semantics": "creation_date_only",
+  "files": {
+    "knowledge.jsonl": {
+      "source_filename": "K1-financial-final-knowledge.jsonl",
+      "records": 79,
+      "sha256": "804a82440627ba9a366ae8cb7b15be12438da4198d51b5e7a24d8c6c6a8148fa",
+      "role": "canonical_semantics"
+    },
+    "dispositions.jsonl": {
+      "source_filename": "K1-financial-final-dispositions.jsonl",
+      "records": 108,
+      "sha256": "5ac52dccc6bc724afffec94ba6c86a6f6defb0982d7ee45ff31225caef31d059",
+      "role": "audit_lineage_only"
+    },
+    "exclusions.jsonl": {
+      "source_filename": "K1-financial-unresolved-knowledge.jsonl",
+      "records": 21,
+      "sha256": "90f75726d8c70a19e46da496aaee8941fbf88873c2afc3de23ee51f30d6a3d9f",
+      "role": "limits_only"
+    }
+  },
+  "evidence": {
+    "k1_final_audit_report": {
+      "owner_custody_file": "K1-financial-final-audit-report.md",
+      "sha256": "87c3303e4fd7312f2a5e3fab823cf0908d29f4479e4960aadd90a9a563ee8565"
+    },
+    "schema_path": "data/financial/schema/physical-schema.json",
+    "schema_file_sha256": "f7b046dbda485d94c0c957d911a771133f7a1430de203e65f3ef4d1099a10a54",
+    "schema_structure_sha256": "46233b5be6ec99777d0c2aa2ee888b0a53835f951002c82c83f7a83154a7f2f2",
+    "data_inventory_sha256": "3093002e410f1d94fed83f04251ce888e66bed6ed780192827c1dcea832c0240",
+    "supplemental_evidence_path": "plans/reports/K1-financial-supplemental-evidence.md"
+  },
+  "audit_record_note": "JSONL files retain the exact audited bytes. Historical record-level approval labels describe K1 submission. This manifest records the later owner approval of the canonical source."
+}

@@ -1,0 +1,35 @@
+{
+  "dataset_id": "bird_minidev_financial",
+  "release": "Mini-Dev 1024",
+  "publisher_repository": "https://huggingface.co/datasets/birdsql/bird_mini_dev",
+  "publisher_revision": "5b256b5a9c17478f06ed6912612e9a14d17065c8",
+  "publisher_license": "CC-BY-SA-4.0",
+  "image": {
+    "reference": "3036197201/bird-mini-dev-postgresql@sha256:55338a993e12a17776921b537997a73b1e54779f419068de5d91d20156308c9c",
+    "tag": "harbor-minidev1024-r1-financial-6d111d08ed18-1e876b3a",
+    "platform": "linux/amd64",
+    "platform_manifest_digest": "sha256:0c926b729e93291cdc197f5236d5c29a320450d94b3478ec9d0772442e4608b7",
+    "seed_path": "/opt/dii/seed.sql.gz",
+    "seed_bytes": 11428860,
+    "seed_sha256": "6d111d08ed187649c550e42e91d7615b5a3f7fa809e5c9ccb18a555f1c8b34c7"
+  },
+  "database": {
+    "name": "financial",
+    "schema": "public",
+    "postgres_version": "14.12",
+    "encoding": "UTF8",
+    "locale": "en_US.utf8",
+    "ddl_sha256": "d7090630779e33f9a7d1388bf63bb01c1fb57737ade768f91458989f4faf2d7b",
+    "total_rows": 1079680
+  },
+  "tables": {
+    "account": {"rows": 4500, "sha256": "71045b469378f6a3b8aa0d7722bb3601082fc9f1637665d99593d55b74873547"},
+    "card": {"rows": 892, "sha256": "9cb8341da7bef2078f381c7ee9a9b75d39618c7d8e9fb02290de9aa918b36147"},
+    "client": {"rows": 5369, "sha256": "8da9e7d37fd54df1c21067960dea3300221c772fd8870de702d3e91b8652badf"},
+    "disp": {"rows": 5369, "sha256": "269b857293d1493efa18f6c47a79f80c8ab7347dfaa3d7ae69dc6993aadae87c"},
+    "district": {"rows": 77, "sha256": "e41855ac38141f8af09f0e83a4c9806711d221fea3037b3c393668f473b460f5"},
+    "loan": {"rows": 682, "sha256": "764029a77318dcb96898b1b1e063b42e95823c7dc689dab51a6c4e8cbeb3916e"},
+    "order": {"rows": 6471, "sha256": "9c01e843e61d802656ee17569c765349f0b2d2aaed8ae66ac0a4aade5ec925c9"},
+    "trans": {"rows": 1056320, "sha256": "78608609bf42c696fead1397fc0598c2ee9306dfff2828104066fcbf43f3ecab"}
+  }
+}

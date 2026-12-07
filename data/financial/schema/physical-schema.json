@@ -1,0 +1,2573 @@
+{
+  "capture": {
+    "captured_at_utc": "2026-11-21T06:45:22+00:00",
+    "captured_by": "data/financial/scripts/build_physical_schema.py",
+    "inspected_as": "nl2sql_financial_readonly",
+    "server_address": "172.17.0.7/32",
+    "server_port": 5432,
+    "timezone": "Etc/UTC",
+    "transaction_read_only": "on"
+  },
+  "comments": {
+    "column_comments": 0,
+    "object_comments": 0
+  },
+  "identity": {
+    "collate": "en_US.utf8",
+    "ctype": "en_US.utf8",
+    "database_name": "financial",
+    "database_owner": "postgres",
+    "database_size_bytes": 136446755,
+    "encoding": "UTF8",
+    "inspected_as": "nl2sql_financial_readonly",
+    "is_template": false,
+    "server_address": "172.17.0.7/32",
+    "server_port": 5432,
+    "server_version": "14.12 (Debian 14.12-1.pgdg120+1)",
+    "server_version_num": 140012,
+    "timezone": "Etc/UTC",
+    "transaction_read_only": "on"
+  },
+  "other_objects": {
+    "foreign_tables": 0,
+    "routines": 0,
+    "sequences": 0,
+    "triggers": 0,
+    "views": 0
+  },
+  "referential_integrity": [
+    {
+      "avg_children_per_parent": "58.4416",
+      "child_columns": [
+        "district_id"
+      ],
+      "child_rows": 4500,
+      "child_table": "account",
+      "constraint_name": "account_district_id_fkey",
+      "declared": true,
+      "distinct_child_keys": 77,
+      "leading_child_index": null,
+      "match_type": "SIMPLE",
+      "max_children_per_parent": 554,
+      "null_key_rows": 0,
+      "on_delete": "NO ACTION",
+      "on_update": "NO ACTION",
+      "orphan_rows": 0,
+      "parent_columns": [
+        "district_id"
+      ],
+      "parent_rows": 77,
+      "parent_table": "district",
+      "parents_without_children": 0,
+      "supported_by_data": true
+    },
+    {
+      "avg_children_per_parent": "0.1661",
+      "child_columns": [
+        "disp_id"
+      ],
+      "child_rows": 892,
+      "child_table": "card",
+      "constraint_name": "card_disp_id_fkey",
+      "declared": true,
+      "distinct_child_keys": 892,
+      "leading_child_index": null,
+      "match_type": "SIMPLE",
+      "max_children_per_parent": 1,
+      "null_key_rows": 0,
+      "on_delete": "NO ACTION",
+      "on_update": "NO ACTION",
+      "orphan_rows": 0,
+      "parent_columns": [
+        "disp_id"
+      ],
+      "parent_rows": 5369,
+      "parent_table": "disp",
+      "parents_without_children": 4477,
+      "supported_by_data": true
+    },
+    {
+      "avg_children_per_parent": "69.7273",
+      "child_columns": [
+        "district_id"
+      ],
+      "child_rows": 5369,
+      "child_table": "client",
+      "constraint_name": "client_district_id_fkey",
+      "declared": true,
+      "distinct_child_keys": 77,
+      "leading_child_index": null,
+      "match_type": "SIMPLE",
+      "max_children_per_parent": 663,
+      "null_key_rows": 0,
+      "on_delete": "NO ACTION",
+      "on_update": "NO ACTION",
+      "orphan_rows": 0,
+      "parent_columns": [
+        "district_id"
+      ],
+      "parent_rows": 77,
+      "parent_table": "district",
+      "parents_without_children": 0,
+      "supported_by_data": true
+    },
+    {
+      "avg_children_per_parent": "1.1931",
+      "child_columns": [
+        "account_id"
+      ],
+      "child_rows": 5369,
+      "child_table": "disp",
+      "constraint_name": "disp_account_id_fkey",
+      "declared": true,
+      "distinct_child_keys": 4500,
+      "leading_child_index": null,
+      "match_type": "SIMPLE",
+      "max_children_per_parent": 2,
+      "null_key_rows": 0,
+      "on_delete": "NO ACTION",
+      "on_update": "NO ACTION",
+      "orphan_rows": 0,
+      "parent_columns": [
+        "account_id"
+      ],
+      "parent_rows": 4500,
+      "parent_table": "account",
+      "parents_without_children": 0,
+      "supported_by_data": true
+    },
+    {
+      "avg_children_per_parent": "1.0000",
+      "child_columns": [
+        "client_id"
+      ],
+      "child_rows": 5369,
+      "child_table": "disp",
+      "constraint_name": "disp_client_id_fkey",
+      "declared": true,
+      "distinct_child_keys": 5369,
+      "leading_child_index": null,
+      "match_type": "SIMPLE",
+      "max_children_per_parent": 1,
+      "null_key_rows": 0,
+      "on_delete": "NO ACTION",
+      "on_update": "NO ACTION",
+      "orphan_rows": 0,
+      "parent_columns": [
+        "client_id"
+      ],
+      "parent_rows": 5369,
+      "parent_table": "client",
+      "parents_without_children": 0,
+      "supported_by_data": true
+    },
+    {
+      "avg_children_per_parent": "0.1516",
+      "child_columns": [
+        "account_id"
+      ],
+      "child_rows": 682,
+      "child_table": "loan",
+      "constraint_name": "loan_account_id_fkey",
+      "declared": true,
+      "distinct_child_keys": 682,
+      "leading_child_index": null,
+      "match_type": "SIMPLE",
+      "max_children_per_parent": 1,
+      "null_key_rows": 0,
+      "on_delete": "NO ACTION",
+      "on_update": "NO ACTION",
+      "orphan_rows": 0,
+      "parent_columns": [
+        "account_id"
+      ],
+      "parent_rows": 4500,
+      "parent_table": "account",
+      "parents_without_children": 3818,
+      "supported_by_data": true
+    },
+    {
+      "avg_children_per_parent": "1.4380",
+      "child_columns": [
+        "account_id"
+      ],
+      "child_rows": 6471,
+      "child_table": "order",
+      "constraint_name": "order_account_id_fkey",
+      "declared": true,
+      "distinct_child_keys": 3758,
+      "leading_child_index": null,
+      "match_type": "SIMPLE",
+      "max_children_per_parent": 5,
+      "null_key_rows": 0,
+      "on_delete": "NO ACTION",
+      "on_update": "NO ACTION",
+      "orphan_rows": 0,
+      "parent_columns": [
+        "account_id"
+      ],
+      "parent_rows": 4500,
+      "parent_table": "account",
+      "parents_without_children": 742,
+      "supported_by_data": true
+    },
+    {
+      "avg_children_per_parent": "234.7378",
+      "child_columns": [
+        "account_id"
+      ],
+      "child_rows": 1056320,
+      "child_table": "trans",
+      "constraint_name": "trans_account_id_fkey",
+      "declared": true,
+      "distinct_child_keys": 4500,
+      "leading_child_index": null,
+      "match_type": "SIMPLE",
+      "max_children_per_parent": 675,
+      "null_key_rows": 0,
+      "on_delete": "NO ACTION",
+      "on_update": "NO ACTION",
+      "orphan_rows": 0,
+      "parent_columns": [
+        "account_id"
+      ],
+      "parent_rows": 4500,
+      "parent_table": "account",
+      "parents_without_children": 0,
+      "supported_by_data": true
+    }
+  ],
+  "relationship_classification": {
+    "declared": [
+      {
+        "child_columns": [
+          "district_id"
+        ],
+        "child_table": "account",
+        "constraint_name": "account_district_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "district_id"
+        ],
+        "parent_table": "district"
+      },
+      {
+        "child_columns": [
+          "disp_id"
+        ],
+        "child_table": "card",
+        "constraint_name": "card_disp_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "disp_id"
+        ],
+        "parent_table": "disp"
+      },
+      {
+        "child_columns": [
+          "district_id"
+        ],
+        "child_table": "client",
+        "constraint_name": "client_district_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "district_id"
+        ],
+        "parent_table": "district"
+      },
+      {
+        "child_columns": [
+          "account_id"
+        ],
+        "child_table": "disp",
+        "constraint_name": "disp_account_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "account_id"
+        ],
+        "parent_table": "account"
+      },
+      {
+        "child_columns": [
+          "client_id"
+        ],
+        "child_table": "disp",
+        "constraint_name": "disp_client_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "client_id"
+        ],
+        "parent_table": "client"
+      },
+      {
+        "child_columns": [
+          "account_id"
+        ],
+        "child_table": "loan",
+        "constraint_name": "loan_account_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "account_id"
+        ],
+        "parent_table": "account"
+      },
+      {
+        "child_columns": [
+          "account_id"
+        ],
+        "child_table": "order",
+        "constraint_name": "order_account_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "account_id"
+        ],
+        "parent_table": "account"
+      },
+      {
+        "child_columns": [
+          "account_id"
+        ],
+        "child_table": "trans",
+        "constraint_name": "trans_account_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "account_id"
+        ],
+        "parent_table": "account"
+      }
+    ],
+    "external_references": [
+      {
+        "fields": [
+          "trans.bank",
+          "trans.account"
+        ],
+        "local_fk": false,
+        "meaning": "partner bank and partner account at another institution",
+        "note": "The pair identifies an external counterparty; it is not a reference to a local table."
+      },
+      {
+        "fields": [
+          "order.bank_to",
+          "order.account_to"
+        ],
+        "local_fk": false,
+        "meaning": "recipient bank and recipient account for a permanent order",
+        "note": "The pair identifies an external recipient; it is not a reference to a local table."
+      }
+    ],
+    "independently_supported": [
+      {
+        "child_columns": [
+          "district_id"
+        ],
+        "child_table": "account",
+        "constraint_name": "account_district_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "district_id"
+        ],
+        "parent_table": "district"
+      },
+      {
+        "child_columns": [
+          "disp_id"
+        ],
+        "child_table": "card",
+        "constraint_name": "card_disp_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "disp_id"
+        ],
+        "parent_table": "disp"
+      },
+      {
+        "child_columns": [
+          "district_id"
+        ],
+        "child_table": "client",
+        "constraint_name": "client_district_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "district_id"
+        ],
+        "parent_table": "district"
+      },
+      {
+        "child_columns": [
+          "account_id"
+        ],
+        "child_table": "disp",
+        "constraint_name": "disp_account_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "account_id"
+        ],
+        "parent_table": "account"
+      },
+      {
+        "child_columns": [
+          "client_id"
+        ],
+        "child_table": "disp",
+        "constraint_name": "disp_client_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "client_id"
+        ],
+        "parent_table": "client"
+      },
+      {
+        "child_columns": [
+          "account_id"
+        ],
+        "child_table": "loan",
+        "constraint_name": "loan_account_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "account_id"
+        ],
+        "parent_table": "account"
+      },
+      {
+        "child_columns": [
+          "account_id"
+        ],
+        "child_table": "order",
+        "constraint_name": "order_account_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "account_id"
+        ],
+        "parent_table": "account"
+      },
+      {
+        "child_columns": [
+          "account_id"
+        ],
+        "child_table": "trans",
+        "constraint_name": "trans_account_id_fkey",
+        "declared": true,
+        "on_delete": "NO ACTION",
+        "on_update": "NO ACTION",
+        "parent_columns": [
+          "account_id"
+        ],
+        "parent_table": "account"
+      }
+    ],
+    "inferred": [
+      {
+        "basis": "declared foreign keys card_disp_id_fkey and disp_account_id_fkey",
+        "cardinality_snapshot": "each card resolves to one disposition/account; the snapshot has at most one card per account",
+        "confidence": "HIGH",
+        "data_evidence": "892 cards; 0 cards without a disp; 0 dispositions without an account; 0 cards without a resolvable account; max cards per account=1.",
+        "id": "inferred-card-account",
+        "note": "Transitive relationship, not a declared foreign key. Do not infer a direct card-client relationship.",
+        "path": "card.disp_id -> disp.disp_id -> disp.account_id"
+      }
+    ],
+    "not_inferred": [
+      {
+        "reason": "A card links to a disposition/account. The holder is the OWNER client on that account, not necessarily disp.client_id; do not infer a direct card-client key.",
+        "relationship": "card -> client"
+      }
+    ]
+  },
+  "schemas": [
+    {
+      "owner": "postgres",
+      "schema_name": "public"
+    }
+  ],
+  "snapshot": {
+    "data_sha256": "3093002e410f1d94fed83f04251ce888e66bed6ed780192827c1dcea832c0240",
+    "data_snapshot_id": "sha256:3093002e410f1d94fed83f04251ce888e66bed6ed780192827c1dcea832c0240",
+    "schema_snapshot_id": "sha256:46233b5be6ec99777d0c2aa2ee888b0a53835f951002c82c83f7a83154a7f2f2",
+    "structure_sha256": "46233b5be6ec99777d0c2aa2ee888b0a53835f951002c82c83f7a83154a7f2f2"
+  },
+  "tables": [
+    {
+      "columns": [
+        {
+          "character_maximum_length": null,
+          "column_default": "'0'::bigint",
+          "column_name": "account_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": false,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 1,
+          "schema_name": "public",
+          "table_name": "account",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": "'0'::bigint",
+          "column_name": "district_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 2,
+          "schema_name": "public",
+          "table_name": "account",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "frequency",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 3,
+          "schema_name": "public",
+          "table_name": "account",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "date",
+          "comment": null,
+          "data_type": "date",
+          "datetime_precision": 0,
+          "formatted_type": "date",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 4,
+          "schema_name": "public",
+          "table_name": "account",
+          "type_category": "D",
+          "type_kind": "b",
+          "type_length": 4,
+          "udt_name": "date",
+          "udt_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "district_id"
+          ],
+          "constraint_code": "f",
+          "constraint_name": "account_district_id_fkey",
+          "constraint_type": "FOREIGN KEY",
+          "definition": "FOREIGN KEY (district_id) REFERENCES district(district_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": "SIMPLE",
+          "match_type_code": "s",
+          "on_delete": "NO ACTION",
+          "on_delete_code": "a",
+          "on_update": "NO ACTION",
+          "on_update_code": "a",
+          "referenced_columns": [
+            "district_id"
+          ],
+          "referenced_schema": "public",
+          "referenced_table": "district",
+          "schema_name": "public",
+          "table_name": "account"
+        },
+        {
+          "columns": [
+            "account_id"
+          ],
+          "constraint_code": "p",
+          "constraint_name": "idx_17818_account_pkey",
+          "constraint_type": "PRIMARY KEY",
+          "definition": "PRIMARY KEY (account_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": null,
+          "match_type_code": " ",
+          "on_delete": null,
+          "on_delete_code": " ",
+          "on_update": null,
+          "on_update_code": " ",
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "schema_name": "public",
+          "table_name": "account"
+        }
+      ],
+      "estimated_rows": 4500,
+      "indexes": [
+        {
+          "access_method": "btree",
+          "columns": [
+            "account_id"
+          ],
+          "definition": "CREATE UNIQUE INDEX idx_17818_account_pkey ON public.account USING btree (account_id)",
+          "index_name": "idx_17818_account_pkey",
+          "is_partial": false,
+          "is_primary": true,
+          "is_ready": true,
+          "is_unique": true,
+          "is_valid": true,
+          "predicate": null,
+          "schema_name": "public",
+          "table_name": "account"
+        }
+      ],
+      "name": "account",
+      "owner": "postgres",
+      "relation_kind": "r",
+      "row_count": 4500,
+      "schema": "public",
+      "sizes": {
+        "index_bytes": 122880,
+        "pages": 38,
+        "table_bytes": 311296,
+        "total_bytes": 475136
+      }
+    },
+    {
+      "columns": [
+        {
+          "character_maximum_length": null,
+          "column_default": "'0'::bigint",
+          "column_name": "card_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": false,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 1,
+          "schema_name": "public",
+          "table_name": "card",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "disp_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 2,
+          "schema_name": "public",
+          "table_name": "card",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "type",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 3,
+          "schema_name": "public",
+          "table_name": "card",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "issued",
+          "comment": null,
+          "data_type": "date",
+          "datetime_precision": 0,
+          "formatted_type": "date",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 4,
+          "schema_name": "public",
+          "table_name": "card",
+          "type_category": "D",
+          "type_kind": "b",
+          "type_length": 4,
+          "udt_name": "date",
+          "udt_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "disp_id"
+          ],
+          "constraint_code": "f",
+          "constraint_name": "card_disp_id_fkey",
+          "constraint_type": "FOREIGN KEY",
+          "definition": "FOREIGN KEY (disp_id) REFERENCES disp(disp_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": "SIMPLE",
+          "match_type_code": "s",
+          "on_delete": "NO ACTION",
+          "on_delete_code": "a",
+          "on_update": "NO ACTION",
+          "on_update_code": "a",
+          "referenced_columns": [
+            "disp_id"
+          ],
+          "referenced_schema": "public",
+          "referenced_table": "disp",
+          "schema_name": "public",
+          "table_name": "card"
+        },
+        {
+          "columns": [
+            "card_id"
+          ],
+          "constraint_code": "p",
+          "constraint_name": "idx_17825_card_pkey",
+          "constraint_type": "PRIMARY KEY",
+          "definition": "PRIMARY KEY (card_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": null,
+          "match_type_code": " ",
+          "on_delete": null,
+          "on_delete_code": " ",
+          "on_update": null,
+          "on_update_code": " ",
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "schema_name": "public",
+          "table_name": "card"
+        }
+      ],
+      "estimated_rows": 892,
+      "indexes": [
+        {
+          "access_method": "btree",
+          "columns": [
+            "card_id"
+          ],
+          "definition": "CREATE UNIQUE INDEX idx_17825_card_pkey ON public.card USING btree (card_id)",
+          "index_name": "idx_17825_card_pkey",
+          "is_partial": false,
+          "is_primary": true,
+          "is_ready": true,
+          "is_unique": true,
+          "is_valid": true,
+          "predicate": null,
+          "schema_name": "public",
+          "table_name": "card"
+        }
+      ],
+      "name": "card",
+      "owner": "postgres",
+      "relation_kind": "r",
+      "row_count": 892,
+      "schema": "public",
+      "sizes": {
+        "index_bytes": 40960,
+        "pages": 7,
+        "table_bytes": 57344,
+        "total_bytes": 131072
+      }
+    },
+    {
+      "columns": [
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "client_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": false,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 1,
+          "schema_name": "public",
+          "table_name": "client",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "gender",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 2,
+          "schema_name": "public",
+          "table_name": "client",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "birth_date",
+          "comment": null,
+          "data_type": "date",
+          "datetime_precision": 0,
+          "formatted_type": "date",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 3,
+          "schema_name": "public",
+          "table_name": "client",
+          "type_category": "D",
+          "type_kind": "b",
+          "type_length": 4,
+          "udt_name": "date",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "district_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 4,
+          "schema_name": "public",
+          "table_name": "client",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "district_id"
+          ],
+          "constraint_code": "f",
+          "constraint_name": "client_district_id_fkey",
+          "constraint_type": "FOREIGN KEY",
+          "definition": "FOREIGN KEY (district_id) REFERENCES district(district_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": "SIMPLE",
+          "match_type_code": "s",
+          "on_delete": "NO ACTION",
+          "on_delete_code": "a",
+          "on_update": "NO ACTION",
+          "on_update_code": "a",
+          "referenced_columns": [
+            "district_id"
+          ],
+          "referenced_schema": "public",
+          "referenced_table": "district",
+          "schema_name": "public",
+          "table_name": "client"
+        },
+        {
+          "columns": [
+            "client_id"
+          ],
+          "constraint_code": "p",
+          "constraint_name": "idx_17831_client_pkey",
+          "constraint_type": "PRIMARY KEY",
+          "definition": "PRIMARY KEY (client_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": null,
+          "match_type_code": " ",
+          "on_delete": null,
+          "on_delete_code": " ",
+          "on_update": null,
+          "on_update_code": " ",
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "schema_name": "public",
+          "table_name": "client"
+        }
+      ],
+      "estimated_rows": 5369,
+      "indexes": [
+        {
+          "access_method": "btree",
+          "columns": [
+            "client_id"
+          ],
+          "definition": "CREATE UNIQUE INDEX idx_17831_client_pkey ON public.client USING btree (client_id)",
+          "index_name": "idx_17831_client_pkey",
+          "is_partial": false,
+          "is_primary": true,
+          "is_ready": true,
+          "is_unique": true,
+          "is_valid": true,
+          "predicate": null,
+          "schema_name": "public",
+          "table_name": "client"
+        }
+      ],
+      "name": "client",
+      "owner": "postgres",
+      "relation_kind": "r",
+      "row_count": 5369,
+      "schema": "public",
+      "sizes": {
+        "index_bytes": 139264,
+        "pages": 35,
+        "table_bytes": 286720,
+        "total_bytes": 466944
+      }
+    },
+    {
+      "columns": [
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "disp_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": false,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 1,
+          "schema_name": "public",
+          "table_name": "disp",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "client_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 2,
+          "schema_name": "public",
+          "table_name": "disp",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "account_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 3,
+          "schema_name": "public",
+          "table_name": "disp",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "type",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 4,
+          "schema_name": "public",
+          "table_name": "disp",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "account_id"
+          ],
+          "constraint_code": "f",
+          "constraint_name": "disp_account_id_fkey",
+          "constraint_type": "FOREIGN KEY",
+          "definition": "FOREIGN KEY (account_id) REFERENCES account(account_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": "SIMPLE",
+          "match_type_code": "s",
+          "on_delete": "NO ACTION",
+          "on_delete_code": "a",
+          "on_update": "NO ACTION",
+          "on_update_code": "a",
+          "referenced_columns": [
+            "account_id"
+          ],
+          "referenced_schema": "public",
+          "referenced_table": "account",
+          "schema_name": "public",
+          "table_name": "disp"
+        },
+        {
+          "columns": [
+            "client_id"
+          ],
+          "constraint_code": "f",
+          "constraint_name": "disp_client_id_fkey",
+          "constraint_type": "FOREIGN KEY",
+          "definition": "FOREIGN KEY (client_id) REFERENCES client(client_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": "SIMPLE",
+          "match_type_code": "s",
+          "on_delete": "NO ACTION",
+          "on_delete_code": "a",
+          "on_update": "NO ACTION",
+          "on_update_code": "a",
+          "referenced_columns": [
+            "client_id"
+          ],
+          "referenced_schema": "public",
+          "referenced_table": "client",
+          "schema_name": "public",
+          "table_name": "disp"
+        },
+        {
+          "columns": [
+            "disp_id"
+          ],
+          "constraint_code": "p",
+          "constraint_name": "idx_17836_disp_pkey",
+          "constraint_type": "PRIMARY KEY",
+          "definition": "PRIMARY KEY (disp_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": null,
+          "match_type_code": " ",
+          "on_delete": null,
+          "on_delete_code": " ",
+          "on_update": null,
+          "on_update_code": " ",
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "schema_name": "public",
+          "table_name": "disp"
+        }
+      ],
+      "estimated_rows": 5369,
+      "indexes": [
+        {
+          "access_method": "btree",
+          "columns": [
+            "disp_id"
+          ],
+          "definition": "CREATE UNIQUE INDEX idx_17836_disp_pkey ON public.disp USING btree (disp_id)",
+          "index_name": "idx_17836_disp_pkey",
+          "is_partial": false,
+          "is_primary": true,
+          "is_ready": true,
+          "is_unique": true,
+          "is_valid": true,
+          "predicate": null,
+          "schema_name": "public",
+          "table_name": "disp"
+        }
+      ],
+      "name": "disp",
+      "owner": "postgres",
+      "relation_kind": "r",
+      "row_count": 5369,
+      "schema": "public",
+      "sizes": {
+        "index_bytes": 139264,
+        "pages": 41,
+        "table_bytes": 335872,
+        "total_bytes": 516096
+      }
+    },
+    {
+      "columns": [
+        {
+          "character_maximum_length": null,
+          "column_default": "'0'::bigint",
+          "column_name": "district_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": false,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 1,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "a2",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 2,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "a3",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 3,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "a4",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 4,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "a5",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 5,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "a6",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 6,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "a7",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 7,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "a8",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 8,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "a9",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 9,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "a10",
+          "comment": null,
+          "data_type": "real",
+          "datetime_precision": null,
+          "formatted_type": "real",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 24,
+          "numeric_scale": null,
+          "ordinal_position": 10,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 4,
+          "udt_name": "float4",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "a11",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 11,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "a12",
+          "comment": null,
+          "data_type": "real",
+          "datetime_precision": null,
+          "formatted_type": "real",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 24,
+          "numeric_scale": null,
+          "ordinal_position": 12,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 4,
+          "udt_name": "float4",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "a13",
+          "comment": null,
+          "data_type": "real",
+          "datetime_precision": null,
+          "formatted_type": "real",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 24,
+          "numeric_scale": null,
+          "ordinal_position": 13,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 4,
+          "udt_name": "float4",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "a14",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 14,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "a15",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 15,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "a16",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 16,
+          "schema_name": "public",
+          "table_name": "district",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "district_id"
+          ],
+          "constraint_code": "p",
+          "constraint_name": "idx_17841_district_pkey",
+          "constraint_type": "PRIMARY KEY",
+          "definition": "PRIMARY KEY (district_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": null,
+          "match_type_code": " ",
+          "on_delete": null,
+          "on_delete_code": " ",
+          "on_update": null,
+          "on_update_code": " ",
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "schema_name": "public",
+          "table_name": "district"
+        }
+      ],
+      "estimated_rows": 77,
+      "indexes": [
+        {
+          "access_method": "btree",
+          "columns": [
+            "district_id"
+          ],
+          "definition": "CREATE UNIQUE INDEX idx_17841_district_pkey ON public.district USING btree (district_id)",
+          "index_name": "idx_17841_district_pkey",
+          "is_partial": false,
+          "is_primary": true,
+          "is_ready": true,
+          "is_unique": true,
+          "is_valid": true,
+          "predicate": null,
+          "schema_name": "public",
+          "table_name": "district"
+        }
+      ],
+      "name": "district",
+      "owner": "postgres",
+      "relation_kind": "r",
+      "row_count": 77,
+      "schema": "public",
+      "sizes": {
+        "index_bytes": 16384,
+        "pages": 2,
+        "table_bytes": 16384,
+        "total_bytes": 65536
+      }
+    },
+    {
+      "columns": [
+        {
+          "character_maximum_length": null,
+          "column_default": "'0'::bigint",
+          "column_name": "loan_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": false,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 1,
+          "schema_name": "public",
+          "table_name": "loan",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "account_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 2,
+          "schema_name": "public",
+          "table_name": "loan",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "date",
+          "comment": null,
+          "data_type": "date",
+          "datetime_precision": 0,
+          "formatted_type": "date",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 3,
+          "schema_name": "public",
+          "table_name": "loan",
+          "type_category": "D",
+          "type_kind": "b",
+          "type_length": 4,
+          "udt_name": "date",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "amount",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 4,
+          "schema_name": "public",
+          "table_name": "loan",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "duration",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 5,
+          "schema_name": "public",
+          "table_name": "loan",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "payments",
+          "comment": null,
+          "data_type": "real",
+          "datetime_precision": null,
+          "formatted_type": "real",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 24,
+          "numeric_scale": null,
+          "ordinal_position": 6,
+          "schema_name": "public",
+          "table_name": "loan",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 4,
+          "udt_name": "float4",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "status",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 7,
+          "schema_name": "public",
+          "table_name": "loan",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "account_id"
+          ],
+          "constraint_code": "f",
+          "constraint_name": "loan_account_id_fkey",
+          "constraint_type": "FOREIGN KEY",
+          "definition": "FOREIGN KEY (account_id) REFERENCES account(account_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": "SIMPLE",
+          "match_type_code": "s",
+          "on_delete": "NO ACTION",
+          "on_delete_code": "a",
+          "on_update": "NO ACTION",
+          "on_update_code": "a",
+          "referenced_columns": [
+            "account_id"
+          ],
+          "referenced_schema": "public",
+          "referenced_table": "account",
+          "schema_name": "public",
+          "table_name": "loan"
+        },
+        {
+          "columns": [
+            "loan_id"
+          ],
+          "constraint_code": "p",
+          "constraint_name": "idx_17847_loan_pkey",
+          "constraint_type": "PRIMARY KEY",
+          "definition": "PRIMARY KEY (loan_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": null,
+          "match_type_code": " ",
+          "on_delete": null,
+          "on_delete_code": " ",
+          "on_update": null,
+          "on_update_code": " ",
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "schema_name": "public",
+          "table_name": "loan"
+        }
+      ],
+      "estimated_rows": 682,
+      "indexes": [
+        {
+          "access_method": "btree",
+          "columns": [
+            "loan_id"
+          ],
+          "definition": "CREATE UNIQUE INDEX idx_17847_loan_pkey ON public.loan USING btree (loan_id)",
+          "index_name": "idx_17847_loan_pkey",
+          "is_partial": false,
+          "is_primary": true,
+          "is_ready": true,
+          "is_unique": true,
+          "is_valid": true,
+          "predicate": null,
+          "schema_name": "public",
+          "table_name": "loan"
+        }
+      ],
+      "name": "loan",
+      "owner": "postgres",
+      "relation_kind": "r",
+      "row_count": 682,
+      "schema": "public",
+      "sizes": {
+        "index_bytes": 32768,
+        "pages": 7,
+        "table_bytes": 57344,
+        "total_bytes": 122880
+      }
+    },
+    {
+      "columns": [
+        {
+          "character_maximum_length": null,
+          "column_default": "'0'::bigint",
+          "column_name": "order_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": false,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 1,
+          "schema_name": "public",
+          "table_name": "order",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "account_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 2,
+          "schema_name": "public",
+          "table_name": "order",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "bank_to",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 3,
+          "schema_name": "public",
+          "table_name": "order",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "account_to",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 4,
+          "schema_name": "public",
+          "table_name": "order",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "amount",
+          "comment": null,
+          "data_type": "real",
+          "datetime_precision": null,
+          "formatted_type": "real",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 24,
+          "numeric_scale": null,
+          "ordinal_position": 5,
+          "schema_name": "public",
+          "table_name": "order",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 4,
+          "udt_name": "float4",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "k_symbol",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 6,
+          "schema_name": "public",
+          "table_name": "order",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "account_id"
+          ],
+          "constraint_code": "f",
+          "constraint_name": "order_account_id_fkey",
+          "constraint_type": "FOREIGN KEY",
+          "definition": "FOREIGN KEY (account_id) REFERENCES account(account_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": "SIMPLE",
+          "match_type_code": "s",
+          "on_delete": "NO ACTION",
+          "on_delete_code": "a",
+          "on_update": "NO ACTION",
+          "on_update_code": "a",
+          "referenced_columns": [
+            "account_id"
+          ],
+          "referenced_schema": "public",
+          "referenced_table": "account",
+          "schema_name": "public",
+          "table_name": "order"
+        },
+        {
+          "columns": [
+            "order_id"
+          ],
+          "constraint_code": "p",
+          "constraint_name": "idx_17853_order_pkey",
+          "constraint_type": "PRIMARY KEY",
+          "definition": "PRIMARY KEY (order_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": null,
+          "match_type_code": " ",
+          "on_delete": null,
+          "on_delete_code": " ",
+          "on_update": null,
+          "on_update_code": " ",
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "schema_name": "public",
+          "table_name": "order"
+        }
+      ],
+      "estimated_rows": 6471,
+      "indexes": [
+        {
+          "access_method": "btree",
+          "columns": [
+            "order_id"
+          ],
+          "definition": "CREATE UNIQUE INDEX idx_17853_order_pkey ON public.\"order\" USING btree (order_id)",
+          "index_name": "idx_17853_order_pkey",
+          "is_partial": false,
+          "is_primary": true,
+          "is_ready": true,
+          "is_unique": true,
+          "is_valid": true,
+          "predicate": null,
+          "schema_name": "public",
+          "table_name": "order"
+        }
+      ],
+      "name": "order",
+      "owner": "postgres",
+      "relation_kind": "r",
+      "row_count": 6471,
+      "schema": "public",
+      "sizes": {
+        "index_bytes": 163840,
+        "pages": 60,
+        "table_bytes": 491520,
+        "total_bytes": 696320
+      }
+    },
+    {
+      "columns": [
+        {
+          "character_maximum_length": null,
+          "column_default": "'0'::bigint",
+          "column_name": "trans_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": false,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 1,
+          "schema_name": "public",
+          "table_name": "trans",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": "'0'::bigint",
+          "column_name": "account_id",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 2,
+          "schema_name": "public",
+          "table_name": "trans",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "date",
+          "comment": null,
+          "data_type": "date",
+          "datetime_precision": 0,
+          "formatted_type": "date",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 3,
+          "schema_name": "public",
+          "table_name": "trans",
+          "type_category": "D",
+          "type_kind": "b",
+          "type_length": 4,
+          "udt_name": "date",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "type",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 4,
+          "schema_name": "public",
+          "table_name": "trans",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "operation",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 5,
+          "schema_name": "public",
+          "table_name": "trans",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "amount",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 6,
+          "schema_name": "public",
+          "table_name": "trans",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "balance",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 7,
+          "schema_name": "public",
+          "table_name": "trans",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "k_symbol",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 8,
+          "schema_name": "public",
+          "table_name": "trans",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "bank",
+          "comment": null,
+          "data_type": "text",
+          "datetime_precision": null,
+          "formatted_type": "text",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": null,
+          "numeric_scale": null,
+          "ordinal_position": 9,
+          "schema_name": "public",
+          "table_name": "trans",
+          "type_category": "S",
+          "type_kind": "b",
+          "type_length": -1,
+          "udt_name": "text",
+          "udt_schema": "pg_catalog"
+        },
+        {
+          "character_maximum_length": null,
+          "column_default": null,
+          "column_name": "account",
+          "comment": null,
+          "data_type": "bigint",
+          "datetime_precision": null,
+          "formatted_type": "bigint",
+          "generated": "",
+          "identity_generation": "",
+          "is_nullable": true,
+          "numeric_precision": 64,
+          "numeric_scale": 0,
+          "ordinal_position": 10,
+          "schema_name": "public",
+          "table_name": "trans",
+          "type_category": "N",
+          "type_kind": "b",
+          "type_length": 8,
+          "udt_name": "int8",
+          "udt_schema": "pg_catalog"
+        }
+      ],
+      "comment": null,
+      "constraints": [
+        {
+          "columns": [
+            "account_id"
+          ],
+          "constraint_code": "f",
+          "constraint_name": "trans_account_id_fkey",
+          "constraint_type": "FOREIGN KEY",
+          "definition": "FOREIGN KEY (account_id) REFERENCES account(account_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": "SIMPLE",
+          "match_type_code": "s",
+          "on_delete": "NO ACTION",
+          "on_delete_code": "a",
+          "on_update": "NO ACTION",
+          "on_update_code": "a",
+          "referenced_columns": [
+            "account_id"
+          ],
+          "referenced_schema": "public",
+          "referenced_table": "account",
+          "schema_name": "public",
+          "table_name": "trans"
+        },
+        {
+          "columns": [
+            "trans_id"
+          ],
+          "constraint_code": "p",
+          "constraint_name": "idx_17859_trans_pkey",
+          "constraint_type": "PRIMARY KEY",
+          "definition": "PRIMARY KEY (trans_id)",
+          "is_deferrable": false,
+          "is_deferred": false,
+          "is_validated": true,
+          "match_type": null,
+          "match_type_code": " ",
+          "on_delete": null,
+          "on_delete_code": " ",
+          "on_update": null,
+          "on_update_code": " ",
+          "referenced_columns": [],
+          "referenced_schema": null,
+          "referenced_table": null,
+          "schema_name": "public",
+          "table_name": "trans"
+        }
+      ],
+      "estimated_rows": 1056320,
+      "indexes": [
+        {
+          "access_method": "btree",
+          "columns": [
+            "trans_id"
+          ],
+          "definition": "CREATE UNIQUE INDEX idx_17859_trans_pkey ON public.trans USING btree (trans_id)",
+          "index_name": "idx_17859_trans_pkey",
+          "is_partial": false,
+          "is_primary": true,
+          "is_ready": true,
+          "is_unique": true,
+          "is_valid": true,
+          "predicate": null,
+          "schema_name": "public",
+          "table_name": "trans"
+        }
+      ],
+      "name": "trans",
+      "owner": "postgres",
+      "relation_kind": "r",
+      "row_count": 1056320,
+      "schema": "public",
+      "sizes": {
+        "index_bytes": 23756800,
+        "pages": 12352,
+        "table_bytes": 101187584,
+        "total_bytes": 125009920
+      }
+    }
+  ],
+  "totals": {
+    "check_constraints": 0,
+    "columns": 55,
+    "foreign_keys": 8,
+    "indexes": 8,
+    "primary_keys": 8,
+    "rows": 1079680,
+    "schemas": 1,
+    "tables": 8,
+    "unique_constraints": 0,
+    "unique_indexes": 8
+  },
+  "types": {
+    "all_types_supported": true,
+    "by_type_category": {
+      "D": 5,
+      "N": 33,
+      "S": 17
+    },
+    "by_type_kind": {
+      "b": 55
+    },
+    "by_udt_name": {
+      "date": 5,
+      "float4": 5,
+      "int8": 28,
+      "text": 17
+    },
+    "non_primitive_columns": [],
+    "unsupported_type_columns": []
+  },
+  "unique_constraints": [],
+  "unique_indexes": [
+    {
+      "access_method": "btree",
+      "columns": [
+        "account_id"
+      ],
+      "definition": "CREATE UNIQUE INDEX idx_17818_account_pkey ON public.account USING btree (account_id)",
+      "index_name": "idx_17818_account_pkey",
+      "is_partial": false,
+      "is_primary": true,
+      "is_ready": true,
+      "is_unique": true,
+      "is_valid": true,
+      "predicate": null,
+      "schema_name": "public",
+      "table_name": "account"
+    },
+    {
+      "access_method": "btree",
+      "columns": [
+        "card_id"
+      ],
+      "definition": "CREATE UNIQUE INDEX idx_17825_card_pkey ON public.card USING btree (card_id)",
+      "index_name": "idx_17825_card_pkey",
+      "is_partial": false,
+      "is_primary": true,
+      "is_ready": true,
+      "is_unique": true,
+      "is_valid": true,
+      "predicate": null,
+      "schema_name": "public",
+      "table_name": "card"
+    },
+    {
+      "access_method": "btree",
+      "columns": [
+        "client_id"
+      ],
+      "definition": "CREATE UNIQUE INDEX idx_17831_client_pkey ON public.client USING btree (client_id)",
+      "index_name": "idx_17831_client_pkey",
+      "is_partial": false,
+      "is_primary": true,
+      "is_ready": true,
+      "is_unique": true,
+      "is_valid": true,
+      "predicate": null,
+      "schema_name": "public",
+      "table_name": "client"
+    },
+    {
+      "access_method": "btree",
+      "columns": [
+        "disp_id"
+      ],
+      "definition": "CREATE UNIQUE INDEX idx_17836_disp_pkey ON public.disp USING btree (disp_id)",
+      "index_name": "idx_17836_disp_pkey",
+      "is_partial": false,
+      "is_primary": true,
+      "is_ready": true,
+      "is_unique": true,
+      "is_valid": true,
+      "predicate": null,
+      "schema_name": "public",
+      "table_name": "disp"
+    },
+    {
+      "access_method": "btree",
+      "columns": [
+        "district_id"
+      ],
+      "definition": "CREATE UNIQUE INDEX idx_17841_district_pkey ON public.district USING btree (district_id)",
+      "index_name": "idx_17841_district_pkey",
+      "is_partial": false,
+      "is_primary": true,
+      "is_ready": true,
+      "is_unique": true,
+      "is_valid": true,
+      "predicate": null,
+      "schema_name": "public",
+      "table_name": "district"
+    },
+    {
+      "access_method": "btree",
+      "columns": [
+        "loan_id"
+      ],
+      "definition": "CREATE UNIQUE INDEX idx_17847_loan_pkey ON public.loan USING btree (loan_id)",
+      "index_name": "idx_17847_loan_pkey",
+      "is_partial": false,
+      "is_primary": true,
+      "is_ready": true,
+      "is_unique": true,
+      "is_valid": true,
+      "predicate": null,
+      "schema_name": "public",
+      "table_name": "loan"
+    },
+    {
+      "access_method": "btree",
+      "columns": [
+        "order_id"
+      ],
+      "definition": "CREATE UNIQUE INDEX idx_17853_order_pkey ON public.\"order\" USING btree (order_id)",
+      "index_name": "idx_17853_order_pkey",
+      "is_partial": false,
+      "is_primary": true,
+      "is_ready": true,
+      "is_unique": true,
+      "is_valid": true,
+      "predicate": null,
+      "schema_name": "public",
+      "table_name": "order"
+    },
+    {
+      "access_method": "btree",
+      "columns": [
+        "trans_id"
+      ],
+      "definition": "CREATE UNIQUE INDEX idx_17859_trans_pkey ON public.trans USING btree (trans_id)",
+      "index_name": "idx_17859_trans_pkey",
+      "is_partial": false,
+      "is_primary": true,
+      "is_ready": true,
+      "is_unique": true,
+      "is_valid": true,
+      "predicate": null,
+      "schema_name": "public",
+      "table_name": "trans"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "captured_at_utc": "2026-11-21T06:45:22+00:00",
+  "collate": "en_US.utf8",
+  "counts": {
+    "check_constraints": 0,
+    "columns": 55,
+    "foreign_keys": 8,
+    "indexes": 8,
+    "primary_keys": 8,
+    "rows": 1079680,
+    "schemas": 1,
+    "tables": 8,
+    "unique_constraints": 0,
+    "unique_indexes": 8
+  },
+  "ctype": "en_US.utf8",
+  "data_sha256": "3093002e410f1d94fed83f04251ce888e66bed6ed780192827c1dcea832c0240",
+  "data_snapshot_id": "sha256:3093002e410f1d94fed83f04251ce888e66bed6ed780192827c1dcea832c0240",
+  "database_name": "financial",
+  "database_size_bytes": 136446755,
+  "encoding": "UTF8",
+  "physical_schema_path": "data/financial/schema/physical-schema.json",
+  "physical_schema_sha256": "f7b046dbda485d94c0c957d911a771133f7a1430de203e65f3ef4d1099a10a54",
+  "server_version": "14.12 (Debian 14.12-1.pgdg120+1)",
+  "server_version_num": 140012,
+  "snapshot_id": "sha256:46233b5be6ec99777d0c2aa2ee888b0a53835f951002c82c83f7a83154a7f2f2",
+  "structure_sha256": "46233b5be6ec99777d0c2aa2ee888b0a53835f951002c82c83f7a83154a7f2f2"
+}
