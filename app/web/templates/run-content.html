@@ -1,0 +1,16 @@
+<section id="run-content" aria-live="polite" {% if active %}hx-get="/runs/{{ run.run_id }}/status" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <p><strong>Status:</strong> {{ run.status.value }}{% if run.initial_action %} · <strong>Initial action:</strong> {{ run.initial_action.value }}{% endif %}{% if run.terminal_action %} · <strong>Final action:</strong> {{ run.terminal_action.value }}{% endif %}</p>
+  {% if active %}<p>Processing your request. <a href="/runs/{{ run.run_id }}">Refresh status</a></p>{% endif %}
+  {% if run.response %}<div class="alert alert-info" style="white-space: pre-wrap">{{ run.response.message }}</div>{% endif %}
+  {% if run.outcome_reason %}<p><strong>Reason:</strong> {{ run.outcome_reason }}</p>{% endif %}
+  {% if run.error %}<div class="alert alert-danger" role="alert"><strong>Processing failed:</strong> {{ run.error.message }} ({{ run.error.code }})</div>{% endif %}
+  {% if run.status.value == 'WAITING' %}
+  <form method="post" action="/runs/{{ run.run_id }}/clarifications" class="mb-4"><label class="form-label" for="reply">Your clarification</label><textarea class="form-control" name="reply" id="reply" required></textarea><button class="btn btn-primary mt-2">Continue run</button></form>
+  {% endif %}
+  {% if result %}
+  <h2>Delivered result</h2><p>{{ result.row_count }} row(s). {% if not result.is_complete %}<strong>Result is incomplete.</strong>{% endif %}</p>
+  <div class="table-responsive"><table class="table table-striped table-bordered"><thead><tr>{% for column in result.columns %}<th scope="col">{{ column.name }} <small>({{ column.database_type }})</small></th>{% endfor %}</tr></thead><tbody>{% for row in rows %}<tr>{% for cell in row %}<td>{{ 'NULL' if cell is none else cell }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+  {% if pages > 1 %}<nav aria-label="Result pages"><p>Page {{ page }} of {{ pages }}</p>{% if page > 1 %}<a href="/runs/{{ run.run_id }}?page={{ page - 1 }}">Previous</a>{% endif %} {% if page < pages %}<a href="/runs/{{ run.run_id }}?page={{ page + 1 }}">Next</a>{% endif %}</nav>{% endif %}
+  {% endif %}
+  <p><a href="/runs/{{ run.run_id }}/evidence">Inspect trace and usage</a> · <a href="/">New question</a></p>
+</section>

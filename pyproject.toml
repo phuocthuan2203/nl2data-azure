@@ -4,17 +4,27 @@ version = "0.1.0"
 description = "NL2Data shared foundation"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "agent-framework-core==1.26.0",
     "alembic==1.18.4",
     "azure-identity==1.27.1",
+    "fastapi==0.165.2",
+    "jinja2==3.1.6",
     "openai==2.54.0",
     "pglast==7.25",
     "psycopg[binary]==3.3.9",
     "pydantic==2.12.5",
+    "python-multipart==0.0.34",
     "sqlalchemy==2.0.46",
+    "tiktoken==0.12.0",
+    "uvicorn==0.55.0",
 ]
 
 [dependency-groups]
-dev = ["pytest==9.0.2", "ruff==0.14.14"]
+dev = [
+    "httpx==0.28.1",
+    "pytest==9.0.2",
+    "ruff==0.14.14",
+]
 
 [build-system]
 requires = ["hatchling==1.28.0"]

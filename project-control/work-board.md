@@ -27,22 +27,22 @@ Ready cho phép bắt đầu phần độc lập, không khẳng định live in
 | WP-03.2 | Verified | W1-INTEGRATION | develop | SQL Executor tích hợp; test PostgreSQL thật trên snapshot local đạt. | Cần kiểm chứng Azure và tích hợp runtime live. |
 | WP-04.1 | Verified | W1-INTEGRATION | develop | Projection 79 K-ID, hash và fixture test tích hợp local. | Cần đối chiếu acceptance KT-01–02 đầy đủ với projection graph. |
 | WP-04.2 | Verified | W1-INTEGRATION | develop | Search fixture nối AzureModels và evidence PostgreSQL local. | Chờ ingest/query live, quyền E2/E3/E5 và xác nhận model/index. |
-| WP-05.1 | Ready | — | — | — | Start: WP-00.2 đã hoàn tất; tích hợp: WP-02.1, WP-03.2, WP-04.2. Kiểm chứng E/live theo kế hoạch. |
-| WP-05.2 | Pending | — | — | — | Chờ Start: WP-00.2, WP-05.1; tích hợp: WP-01.2, WP-02.2. Kiểm chứng E/live theo kế hoạch. |
-| WP-06.1 | Pending | — | — | — | Chờ Start: WP-00.1, WP-04.1; tích hợp: —. Kiểm chứng E/live theo kế hoạch. |
-| WP-06.2 | Pending | — | — | — | Chờ Start: WP-00.2, WP-06.1; tích hợp: —. Kiểm chứng E/live theo kế hoạch. |
-| WP-06.3 | Pending | — | — | — | Chờ Start: WP-00.2, WP-06.1; tích hợp: WP-04.2, WP-06.2. Kiểm chứng E/live theo kế hoạch. |
-| WP-07.1 | Ready | — | — | — | Start: WP-00.2 đã hoàn tất; tích hợp: WP-02.1, WP-03.2. Kiểm chứng E/live theo kế hoạch. |
-| WP-07.2 | Pending | — | — | — | Chờ Start: WP-00.2, WP-07.1; tích hợp: WP-02.2. Kiểm chứng E/live theo kế hoạch. |
-| WP-07.3 | Pending | — | — | — | Chờ Start: WP-00.2, WP-07.1; tích hợp: WP-01.2, WP-05.2, WP-06.3, WP-07.2. Kiểm chứng E/live theo kế hoạch. |
-| WP-08.1 | Ready | — | — | — | Start: WP-00.2 đã hoàn tất; tích hợp: WP-01.2. Kiểm chứng E/live theo kế hoạch. |
-| WP-08.2 | Ready | — | — | — | Start: WP-00.2 đã hoàn tất; tích hợp: WP-02.2, WP-08.1. Kiểm chứng E/live theo kế hoạch. |
+| WP-05.1 | Verified | W2-INTEGRATION-BASELINE | develop | Baseline tích hợp; HTTP schema-only dùng model thật và Financial snapshot local. | Cần hybrid retrieval thật và acceptance đầy đủ. |
+| WP-05.2 | Verified | W2-INTEGRATION-BASELINE | develop | Composer và Run Manager giao result cùng transaction; test PostgreSQL local. | Cần kiểm chứng live đầy đủ. |
+| WP-06.1 | Verified | W4-INTEGRATION | develop | Merge `76ff65f`; projection graph và document cùng canonical release, test local. | Acceptance equivalence và graph thực theo kế hoạch. |
+| WP-06.2 | Verified | W4-INTEGRATION | develop | Ingest/readback và traversal qua transport fixture; kiểm tra scope và nội dung. | Cần driver tương thích Python 3.13, Cosmos thực và E4. |
+| WP-06.3 | Verified | W4-INTEGRATION | develop | Search fixture, graph transport xác định, dependency closure và evidence qua HTTP/PostgreSQL. | Chưa kiểm Search/graph live, KT-03–07. |
+| WP-07.1 | Verified | W4-INTEGRATION | develop | Merge `cd7fc51`; MAF, Proposed và graph fixture nối runtime. | Cần kiểm chứng live đầy đủ. |
+| WP-07.2 | Verified | W4-INTEGRATION | develop | Validator độc lập, correction và evidence qua HTTP/PostgreSQL fixture. | Cần nghiệm thu trong runtime live. |
+| WP-07.3 | Verified | W4-INTEGRATION | develop | Shared composer/manager, clarification/resume, quota, typed delivery và graph fixture được kiểm local. | Chưa kiểm graph/Search live hoặc MS-04. |
+| WP-08.1 | Verified | W2-INTEGRATION-BASELINE | develop | API/UI tích hợp Run Manager; HTTP local và test PostgreSQL. | Cần xác thực production và acceptance đầy đủ. |
+| WP-08.2 | Verified | W2-INTEGRATION-BASELINE | develop | API evidence và UI chạy local; test synthetic trên PostgreSQL. | Cần kiểm chứng toàn bộ đường live và phân quyền production. |
 | WP-09.1 | Ready | — | — | — | Chỉ chuẩn bị synthetic; E6 và kiểm tra cách ly bắt buộc trước tài sản riêng và hoàn tất. |
 | WP-09.2 | Pending | — | — | — | Chờ Start: WP-09.1, WP-00.2; tích hợp: WP-08.1. Kiểm chứng E/live theo kế hoạch. |
 | WP-09.3 | Pending | — | — | — | Chờ Start: WP-09.2, WP-10.2; tích hợp: WP-10.3. Kiểm chứng E/live theo kế hoạch. |
 | WP-09.4 | Pending | — | — | — | Chờ Start: WP-09.3; tích hợp: —. Kiểm chứng E/live theo kế hoạch. |
 | WP-09.5 | Pending | — | — | — | Chờ Start: WP-09.4; tích hợp: —. Kiểm chứng E/live theo kế hoạch. |
-| WP-10.1 | Ready | — | — | — | Start: WP-00.2 đã hoàn tất; tích hợp: WP-01.1, WP-02.2, WP-03.2. Kiểm chứng E/live theo kế hoạch. |
-| WP-10.2 | Ready | — | — | — | Start: WP-00.2 đã hoàn tất; tích hợp: WP-01.2, WP-05.2, WP-08.2. Kiểm chứng E/live theo kế hoạch. |
-| WP-10.3 | Ready | — | — | — | Start: WP-00.2 đã hoàn tất; tích hợp: WP-06.3, WP-07.3, WP-08.2. Kiểm chứng E/live theo kế hoạch. |
+| WP-10.1 | In Progress | W2-INTEGRATION-BASELINE | develop | HTTP schema-only: Azure OpenAI, SQL trên snapshot local, evidence PostgreSQL; một chat request. | Chưa có PostgreSQL Azure và acceptance live đầy đủ. |
+| WP-10.2 | In Progress | W2-INTEGRATION-BASELINE | develop | UI/API local, Baseline và lifecycle tích hợp. | Hybrid Search thật và Baseline E2E đầy đủ chưa kiểm chứng. |
+| WP-10.3 | In Progress | W4-INTEGRATION | develop | Hai engine cùng HTTP/UI, PostgreSQL thực, model/Search/graph fixture; 102 test đạt, 2 smoke Azure skip. | Cần graph/Search live, driver Gremlin, equivalence target/version và acceptance PT/KT tương ứng; fixture không chứng minh Azure. |
 | WP-10.4 | Ready | — | — | — | Start: WP-00.2 đã hoàn tất; tích hợp: WP-10.2, WP-10.3. Kiểm chứng E/live theo kế hoạch. |

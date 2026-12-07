@@ -14,8 +14,10 @@ from app.contracts.models import (
     ErrorInfo,
     EvidenceView,
     ExecutionProfile,
+    ExecutionStatus,
     Interaction,
     MessageRecord,
+    ResultRecord,
     ResultView,
     RunContext,
     RunStatus,
@@ -243,6 +245,8 @@ class RunManager:
 
     async def result(self, owner_id: str, run_id: UUID) -> ResultView:
         view = await self.poll(owner_id, run_id)
+        if view.status != RunStatus.COMPLETED or view.terminal_action != Action.ANSWER:
+            raise LookupError("delivered result not found")
         result_id = view.response.delivered_result_id if view.response else None
         if result_id is None:
             raise LookupError("delivered result not found")
@@ -354,16 +358,24 @@ class RunManager:
                 and delivered_id is not None
                 and result.result_reference != delivered_id
             )
+            delivery_row = None
+            delivery_record = None
             for reference in references:
                 referenced = await session.scalar(
-                    select(Result).where(Result.result_id == reference, Result.run_id == run_id)
+                    select(Result).where(Result.result_id == reference, Result.run_id == run_id).with_for_update()
                 )
                 if (
                     referenced is None
                     or not referenced.data["is_selected"]
-                    or (reference == delivered_id and not referenced.data["is_delivered"])
                 ):
                     invalid_reference = True
+                elif reference == delivered_id:
+                    record = ResultRecord.model_validate(referenced.data)
+                    if (not record.is_final_candidate or record.outcome.status != ExecutionStatus.SUCCESS
+                            or record.outcome.result is None or not record.outcome.result.is_complete):
+                        invalid_reference = True
+                    else:
+                        delivery_row, delivery_record = referenced, record
             if invalid_reference:
                 result = EngineResult(
                     run_id=run_id,
@@ -375,6 +387,8 @@ class RunManager:
                         stage="run_manager",
                     ),
                 )
+            elif delivery_row is not None:
+                delivery_row.data = delivery_record.model_copy(update={"is_delivered": True}).model_dump(mode="json")
             row.status = result.status
             row.result_reference = result.result_reference
             row.outcome_reason = result.outcome_reason
@@ -413,8 +427,12 @@ class RunManager:
         elif result.status == RunStatus.COMPLETED:
             if result.action not in (Action.ANSWER, Action.REFUSE) or result.response is None:
                 raise ValueError("completed requires an answer or refusal")
+            if context.engine == "baseline" and result.action == Action.ANSWER and (result.result_reference is None or
+                    result.response.delivered_result_id != result.result_reference):
+                raise ValueError("answer requires the same delivered result reference")
         elif result.status == RunStatus.FAILED:
-            if not result.outcome_reason or result.error is None or result.action is not None:
+            if (not result.outcome_reason or result.error is None or result.action is not None
+                    or result.response is not None or result.result_reference is not None):
                 raise ValueError("failed requires a reason and error without an action")
         else:
             raise ValueError("engine returned a nonterminal execution status")

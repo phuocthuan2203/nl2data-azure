@@ -1,0 +1,9 @@
+# Baseline Engine
+
+`BaselineEngine` triển khai contract `Engine.start/resume`. Consumer khởi tạo với `store` của WP-01, `executor` của WP-03, `schema_by_target` chứa toàn bộ schema cấu trúc đã xác minh theo target, cùng `model_factory(recorder)` và `retriever_factory(recorder)`. Hai factory phải tạo adapter gắn với recorder của run hiện tại; có thể dùng `AzureModels` và `EvidenceSearchRetriever` của WP-02/WP-04. Cấu hình model/deployment và embedding phải khớp profile, target và phiên bản được duyệt; consumer chịu trách nhiệm thiết lập và đóng client. `tests/baseline/test_baseline.py` minh họa kết nối các thành phần bằng provider fixture và PostgreSQL thật.
+
+Mỗi lượt gửi câu hỏi gốc, toàn bộ clarification, schema và tối đa 10 tài liệu với budget 4.000 token tới một model call có structured output. Retriever chịu trách nhiệm thực thi budget và lọc target/version. Prompt file được định danh bằng SHA-256 và version thực tế được ghi trong evidence của adapter. Schema không được truy xuất động hoặc thay bằng một tập con. Với Financial, `data/financial/schema/schema.sql` là asset đã kiểm chứng; snapshot Azure cần được đối chiếu riêng trước khi dùng.
+
+Composer `app.response.compose_result(*, run_id, candidate_id, result)` không phụ thuộc engine. Caller quyết định candidate có quyền được chọn theo quy tắc của engine; composer kiểm tra run, candidate, final/selected, SQL thành công và kết quả đầy đủ. `ResponseContent.delivered_result_id` trỏ tới toàn bộ `QueryResult` có kiểu, không giới hạn ở preview; consumer đọc qua `RunManager.result` với owner tương ứng. Composer không thay thế semantic validation của Proposed.
+
+Result được lưu trước ở trạng thái chưa delivered; Run Manager xác minh result đầy đủ và đánh dấu delivered trong cùng transaction với response và trạng thái hoàn tất. Nếu xử lý hoặc lưu evidence thất bại trước commit, result không được giao qua API.
