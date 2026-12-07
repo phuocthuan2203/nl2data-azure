@@ -84,7 +84,8 @@ def test_complete_proposed_lifecycle():
                 decision = "ACCEPT"
             return Validation(verdict=decision, reason="Which transactions?" if decision == "CLARIFY" else "synthetic",
                 evidence="synthetic", correction="Use sum(amount)" if decision == "REVISE" else None,
-                missing_knowledge=())
+                missing_knowledge=(), requirements=({"requirement": "total amount",
+                    "status": "SUPPORTED", "evidence": "fixture"},))
 
     class Retriever(FixtureRetriever):
         async def retrieve(self, request):
@@ -206,7 +207,8 @@ def test_real_maf_agents_use_shared_model_and_selected_result():
                 result = Plan(decision="PROCEED", sql="SELECT sum(amount) FROM example", reason="calculate")
             elif output_type is Validation:
                 result = Validation(verdict="ACCEPT", reason="matches", evidence="query and schema",
-                                    correction=None, missing_knowledge=())
+                                    correction=None, missing_knowledge=(), requirements=({"requirement": "total amount",
+                    "status": "SUPPORTED", "evidence": "fixture"},))
             else:
                 raise AssertionError("unexpected output type")
             return result, None

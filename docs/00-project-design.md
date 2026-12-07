@@ -825,6 +825,10 @@ Mặc định kiểm chứng ngữ nghĩa sau thực thi SQL an toàn. Không th
 | CLARIFY | Cần thông tin thiết yếu từ người dùng |
 | CANNOT_RESOLVE | Không đủ căn cứ hoặc năng lực để tiếp tục đáng tin cậy |
 
+**DEC-03 — Evidence-based Semantic Validation.** Câu hỏi gốc và clarification đã xác nhận là nguồn ý định có thẩm quyền; intent của Interpreter chỉ hỗ trợ và phải được đối chiếu để phát hiện sai lệch. Validator ghi nhận ngắn gọn từng yêu cầu ngữ nghĩa trọng yếu và căn cứ quan sát được, với trạng thái `SUPPORTED`, `UNMET`, `CONTRADICTED` hoặc `MISSING_EVIDENCE`. Các khía cạnh áp dụng gồm đối tượng và quan hệ, predicate nghiệp vụ, phạm vi và filter, JOIN, aggregation/grouping, định nghĩa nghiệp vụ và tính đầy đủ kết quả. Không suy nghĩa nghiệp vụ cần định nghĩa chỉ từ FK hoặc tên cột; thực thi thành công không chứng minh đúng nghĩa.
+
+`ACCEPT` yêu cầu ít nhất một assessment, tất cả yêu cầu được khai báo đều `SUPPORTED` và không có knowledge cần thiết bị thiếu. Output không nhất quán hoặc thiếu assessment khi `ACCEPT` là lỗi kỹ thuật Validator, không phải refusal nghiệp vụ. Giới hạn retrieval phải được xem xét theo ảnh hưởng tới yêu cầu trọng yếu; cảnh báo `coverage_unverified` không tự động ngăn trả lời. Khi thiếu tri thức có thể tìm được, `REVISE` nêu nhu cầu cụ thể để retrieval bổ sung trong correction quota hiện có. Lần kiểm tra candidate mới nhận feedback gần nhất, assessment trước đó trong lượt hiện tại nếu có và số lần correction; Validator vẫn tự đánh giá candidate mới, không dựa vào kết luận của Planner hoặc giả định sửa thành công. Assessment chỉ là đánh giá dựa trên mô hình, không phải chứng minh hình thức.
+
 Feedback phải nêu lỗi cụ thể, căn cứ và hướng hiệu chỉnh; không chỉ yêu cầu thử lại. Nếu thiếu tri thức, truy xuất bổ sung trong cùng vòng hiệu chỉnh; nếu áp dụng sai tri thức đã có, Planner sửa SQL. Không mở vòng retrieval vô hạn độc lập.
 
 ```mermaid

@@ -41,7 +41,8 @@ class Validator:
 
 def verdict(value, *, missing=()):
     return Validation(verdict=value, reason="synthetic issue", evidence="synthetic evidence",
-        correction="Use sum(amount)" if value == "REVISE" else None, missing_knowledge=missing)
+        correction="Use sum(amount)" if value == "REVISE" else None, missing_knowledge=missing,
+        requirements=({"requirement": "total amount", "status": "SUPPORTED", "evidence": "fixture"},))
 
 
 def execute(sql, verdicts, *, executor=None, max_corrections=2, retriever=None):
