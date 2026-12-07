@@ -1,22 +1,39 @@
-"""Deterministic MAF workflow for the unvalidated Proposed execution slice."""
+"""Deterministic MAF workflow for Proposed execution and independent validation."""
 
 import asyncio
+import json
 from uuid import uuid4
 
 from agent_framework import WorkflowBuilder, WorkflowContext, executor
+from pglast import prettify
+from pglast.parser import ParseError
 
-from app.contracts.models import (
-    ExecutionStatus, ResultRecord, RetrievalRequest, SqlRequest,
+from app.contracts.models import ExecutionStatus, ResultRecord, RetrievalRequest, SqlRequest
+
+from .models import (
+    Candidate, CorrectionFeedback, Decision, Execution, ExecutionBoard, ValidationRecord, Verdict,
 )
 
-from .models import Candidate, Decision, Execution, ExecutionBoard
+
+def _canonical_sql(sql):
+    try:
+        return prettify(sql)
+    except ParseError:
+        return sql.strip()
+
+
+def _correctable(outcome):
+    # SQLSTATE classes 22 and 42 identify query/data errors, not connectivity failures.
+    return (outcome.status == ExecutionStatus.EXECUTION_ERROR and outcome.error is not None
+            and outcome.error.code[:2] in {"22", "42"} and len(outcome.error.code) == 5)
 
 
 class ProposedOrchestrator:
     def __init__(self, interpreter, planner, retriever, executor, recorder, persistence,
-                 schema, *, max_items=20, token_budget=4000):
-        self.interpreter, self.planner, self.retriever = interpreter, planner, retriever
-        self.executor, self.recorder, self.persistence = executor, recorder, persistence
+                 schema, *, validator=None, max_items=20, token_budget=4000):
+        self.interpreter, self.planner, self.validator = interpreter, planner, validator
+        self.retriever, self.executor = retriever, executor
+        self.recorder, self.persistence = recorder, persistence
         self.schema, self.max_items, self.token_budget = schema, max_items, token_budget
 
     async def run(self, context):
@@ -27,6 +44,7 @@ class ProposedOrchestrator:
         stage = "interpreter"
         common = {"question": context.original_question,
                   "history": [i.model_dump(mode="json") for i in context.interactions]}
+        quota = min(2, context.profile.max_correction_attempts)
         try:
             async with asyncio.timeout(context.profile.processing_timeout_seconds):
                 async with self.recorder.span("proposed.workflow", attributes={
@@ -34,13 +52,34 @@ class ProposedOrchestrator:
                 }) as span:
                     board = board.model_copy(update={"evidence_span_ids": (span.span_id,)})
 
+                    async def save_execution(current, *, final, selected=False):
+                        execution = current.execution_outcomes[-1]
+                        candidate = next(c for c in current.sql_candidates
+                                         if c.candidate_id == execution.candidate_id)
+                        await self.persistence.save_result(ResultRecord(result_id=execution.result_id,
+                            run_id=context.run_id, candidate_id=candidate.candidate_id, sql=candidate.sql,
+                            outcome=execution.outcome, is_final_candidate=final, is_selected=selected,
+                            is_delivered=False), span_id=span.span_id)
+
+                    def queue_correction(current, feedback):
+                        nonlocal board
+                        if current.corrections_used >= quota:
+                            board = current.model_copy(update={"stage": "failed:correction_exhausted",
+                                                               "feedback": feedback})
+                        else:
+                            board = current.model_copy(update={"stage": "correct",
+                                "corrections_used": current.corrections_used + 1, "feedback": feedback})
+                            span.event("correction", {"candidate_id": str(feedback.candidate_id),
+                                "result_id": str(feedback.result_id), "attempt": board.corrections_used,
+                                "source": feedback.source, "feedback": feedback.model_dump(mode="json")})
+                        return board
+
                     @executor(id="interpret", input=ExecutionBoard, output=ExecutionBoard)
                     async def interpret(current, workflow_context: WorkflowContext):
                         nonlocal board, stage
                         stage = "interpreter"
                         intent = await self.interpreter.run(common)
-                        board = current.model_copy(update={"stage": "interpreted",
-                                                           "intent_assessment": intent})
+                        board = current.model_copy(update={"stage": "interpreted", "intent_assessment": intent})
                         span.event("interpretation", {"assessment": intent.model_dump(mode="json")})
                         if intent.decision != Decision.PROCEED:
                             board = board.model_copy(update={"stage": intent.decision.value.lower()})
@@ -50,13 +89,37 @@ class ProposedOrchestrator:
                     async def retrieve(current, workflow_context: WorkflowContext):
                         nonlocal board, stage
                         stage = "retrieval"
+                        needs = (current.feedback.missing_knowledge if current.feedback
+                                 else current.intent_assessment.knowledge_needs)
                         retrieval = await self.retriever.retrieve(RetrievalRequest(
                             question=context.original_question, history=context.interactions,
                             target=context.target, knowledge_version=context.profile.knowledge_version,
-                            needs=current.intent_assessment.knowledge_needs, max_items=self.max_items,
-                            token_budget=self.token_budget))
+                            needs=needs, max_items=self.max_items, token_budget=self.token_budget))
+                        if current.active_knowledge_context:
+                            previous = current.active_knowledge_context
+                            by_id = {item.knowledge_id: item for item in previous.items}
+                            for item in retrieval.items:
+                                if item.knowledge_id in by_id:
+                                    old = by_id[item.knowledge_id]
+                                    if (old.content, old.provenance, old.relationships) != (
+                                        item.content, item.provenance, item.relationships
+                                    ):
+                                        raise ValueError("Conflicting knowledge fixture")
+                                    continue
+                                by_id[item.knowledge_id] = item
+                            # Retain previous context and add only within the configured bounds.
+                            merged, size = [], 0
+                            for item in by_id.values():
+                                if len(merged) >= self.max_items or size + len(item.content) > self.token_budget:
+                                    break
+                                merged.append(item)
+                                size += len(item.content)
+                            active = retrieval.model_copy(update={"items": tuple(merged)})
+                        else:
+                            active = retrieval
                         board = current.model_copy(update={"stage": "retrieved",
-                            "retrieved_knowledge": (retrieval,), "active_knowledge_context": retrieval})
+                            "retrieved_knowledge": current.retrieved_knowledge + (retrieval,),
+                            "active_knowledge_context": active})
                         span.event("retrieval", {"knowledge_ids": [i.knowledge_id for i in retrieval.items],
                                                  "limits_reached": list(retrieval.limits_reached)})
                         await workflow_context.send_message(board)
@@ -65,17 +128,25 @@ class ProposedOrchestrator:
                     async def plan(current, workflow_context: WorkflowContext):
                         nonlocal board, stage
                         stage = "planner"
-                        result = await self.planner.run({**common,
-                            "intent": current.intent_assessment.model_dump(mode="json"),
+                        request = {**common, "intent": current.intent_assessment.model_dump(mode="json"),
                             "schema": self.schema,
-                            "knowledge": current.active_knowledge_context.model_dump(mode="json")})
+                            "knowledge": current.active_knowledge_context.model_dump(mode="json")}
+                        if current.feedback:
+                            request.update({"feedback": current.feedback.model_dump(mode="json"),
+                                            "previous_sql": current.sql_candidates[-1].sql})
+                        result = await self.planner.run(request)
                         board = current.model_copy(update={"plan": result})
-                        span.event("plan", {"decision": result.decision, "reason": result.reason})
+                        span.event("plan", {"decision": result.decision, "reason": result.reason,
+                                            "correction_attempt": current.corrections_used})
                         if result.decision != Decision.PROCEED:
                             board = board.model_copy(update={"stage": result.decision.value.lower()})
+                        elif any(_canonical_sql(result.sql) == _canonical_sql(old.sql)
+                                 for old in current.sql_candidates):
+                            board = board.model_copy(update={"stage": "failed:no_progress"})
                         else:
                             candidate = Candidate(candidate_id=uuid4(), sql=result.sql, reason=result.reason)
-                            board = board.model_copy(update={"stage": "planned", "sql_candidates": (candidate,)})
+                            board = board.model_copy(update={"stage": "planned",
+                                "sql_candidates": current.sql_candidates + (candidate,)})
                         await workflow_context.send_message(board)
 
                     @executor(id="execute", input=ExecutionBoard, output=ExecutionBoard)
@@ -86,32 +157,96 @@ class ProposedOrchestrator:
                         outcome = await self.executor.execute(SqlRequest(run_id=context.run_id,
                             target=context.target, sql=candidate.sql,
                             timeout_seconds=context.profile.sql_timeout_seconds))
-                        execution = Execution(candidate_id=candidate.candidate_id, result_id=uuid4(),
-                                              outcome=outcome)
-                        board = current.model_copy(update={"stage": "executed", "execution_outcomes": (execution,)})
+                        execution = Execution(candidate_id=candidate.candidate_id, result_id=uuid4(), outcome=outcome)
+                        board = current.model_copy(update={"stage": "executed",
+                            "execution_outcomes": current.execution_outcomes + (execution,)})
                         stage = "persistence"
-                        await self.persistence.save_result(ResultRecord(result_id=execution.result_id,
-                            run_id=context.run_id, candidate_id=candidate.candidate_id, sql=candidate.sql,
-                            outcome=outcome, is_final_candidate=True, is_selected=False, is_delivered=False),
-                            span_id=span.span_id)
+                        await save_execution(board, final=True)
+                        if current.execution_outcomes:
+                            await save_execution(current, final=False)
                         span.event("execution", {"candidate_id": str(candidate.candidate_id),
                             "result_id": str(execution.result_id), "status": outcome.status.value})
-                        status = "awaiting_validation" if (outcome.status == ExecutionStatus.SUCCESS
-                            and outcome.result is not None and outcome.result.is_complete) else "execution_failed"
-                        board = board.model_copy(update={"stage": status})
+                        if outcome.status == ExecutionStatus.SUCCESS and outcome.result and outcome.result.is_complete:
+                            board = board.model_copy(update={"stage": "validate" if self.validator else "awaiting_validation"})
+                        elif self.validator and _correctable(outcome):
+                            feedback = CorrectionFeedback(source="executor", candidate_id=candidate.candidate_id,
+                                result_id=execution.result_id, issue=outcome.error.code,
+                                evidence=outcome.error.message,
+                                instruction="Correct the SQL error using the schema without relaxing safety.")
+                            queue_correction(board, feedback)
+                        else:
+                            infrastructure = (outcome.status == ExecutionStatus.EXECUTION_ERROR
+                                and outcome.error is not None
+                                and (outcome.error.code.startswith("08")
+                                     or outcome.error.code == "connection_error"))
+                            board = board.model_copy(update={"stage": (
+                                "failed:infrastructure" if infrastructure else "execution_failed")})
+                        await workflow_context.send_message(board)
+
+                    @executor(id="validate", input=ExecutionBoard, output=ExecutionBoard)
+                    async def validate(current, workflow_context: WorkflowContext):
+                        nonlocal board, stage
+                        stage = "validator"
+                        candidate, execution = current.sql_candidates[-1], current.execution_outcomes[-1]
+                        result = execution.outcome.result
+                        preview = result.model_dump(mode="json")
+                        rows, size = [], 0
+                        for row in preview["rows"]:
+                            row_size = len(json.dumps(row, ensure_ascii=False).encode("utf-8"))
+                            if len(rows) >= 20 or size + row_size > 16_384:
+                                break
+                            rows.append(row)
+                            size += row_size
+                        preview["rows"] = rows
+                        assessment = await self.validator.run({**common,
+                            "intent": current.intent_assessment.model_dump(mode="json"),
+                            "schema": self.schema,
+                            "knowledge": current.active_knowledge_context.model_dump(mode="json"),
+                            "sql": candidate.sql, "execution": {
+                                "status": execution.outcome.status.value, "result": preview,
+                                "rows_included": len(preview["rows"]),
+                                "rows_omitted": result.row_count - len(preview["rows"])}})
+                        usage = getattr(self.validator, "last_usage", None)
+                        record = ValidationRecord(candidate_id=candidate.candidate_id,
+                            result_id=execution.result_id, assessment=assessment,
+                            invocation_id=usage.invocation_id if usage else None,
+                            model_span_id=usage.span_id if usage else None)
+                        board = current.model_copy(update={"validation_records": current.validation_records + (record,)})
+                        span.event("validation", {"candidate_id": str(candidate.candidate_id),
+                            "result_id": str(execution.result_id), "assessment": assessment.model_dump(mode="json"),
+                            "invocation_id": str(record.invocation_id) if record.invocation_id else None,
+                            "model_span_id": str(record.model_span_id) if record.model_span_id else None})
+                        if assessment.verdict == Verdict.ACCEPT:
+                            stage = "persistence"
+                            await save_execution(board, final=True, selected=True)
+                            board = board.model_copy(update={"stage": "validated", "selected_result": execution.result_id})
+                        elif assessment.verdict == Verdict.REVISE:
+                            feedback = CorrectionFeedback(source="validator", candidate_id=candidate.candidate_id,
+                                result_id=execution.result_id, issue=assessment.reason, evidence=assessment.evidence,
+                                instruction=assessment.correction, missing_knowledge=assessment.missing_knowledge)
+                            queue_correction(board, feedback)
+                        elif assessment.verdict == Verdict.CLARIFY:
+                            board = board.model_copy(update={"stage": "clarify"})
+                        else:
+                            board = board.model_copy(update={"stage": "failed:cannot_resolve"})
                         await workflow_context.send_message(board)
 
                     @executor(id="finish", input=ExecutionBoard, workflow_output=ExecutionBoard)
                     async def finish(current, workflow_context: WorkflowContext):
                         await workflow_context.yield_output(current)
 
-                    workflow = (WorkflowBuilder(start_executor=interpret)
+                    workflow = (WorkflowBuilder(start_executor=interpret, max_iterations=30)
                         .add_edge(interpret, retrieve, condition=lambda item: item.stage == "interpreted")
                         .add_edge(interpret, finish, condition=lambda item: item.stage != "interpreted")
                         .add_edge(retrieve, plan)
                         .add_edge(plan, execute, condition=lambda item: item.stage == "planned")
                         .add_edge(plan, finish, condition=lambda item: item.stage != "planned")
-                        .add_edge(execute, finish).build())
+                        .add_edge(execute, validate, condition=lambda item: item.stage == "validate")
+                        .add_edge(execute, plan, condition=lambda item: item.stage == "correct")
+                        .add_edge(execute, finish, condition=lambda item: item.stage not in {"validate", "correct"})
+                        .add_edge(validate, retrieve, condition=lambda item: item.stage == "correct" and bool(item.feedback.missing_knowledge))
+                        .add_edge(validate, plan, condition=lambda item: item.stage == "correct" and not item.feedback.missing_knowledge)
+                        .add_edge(validate, finish, condition=lambda item: item.stage != "correct").build())
                     result = await workflow.run(board)
                     outputs = result.get_outputs()
                     if len(outputs) != 1 or not isinstance(outputs[0], ExecutionBoard):
