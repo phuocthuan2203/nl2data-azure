@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
+from app.application.measurement import summarize_usage
 from app.application.run_manager import InvalidTransition, QueueFull
 from app.contracts.models import RunStatus, StartRequest
 from app.contracts.ports import RunAPI
@@ -125,11 +126,17 @@ def web_router(
     @router.get("/runs/{run_id}/evidence")
     async def evidence(request: Request, run_id: UUID, owner_id: str = Depends(owner)):
         data = await invoke(manager.evidence(owner_id, run_id))
+        chat_spans = [s for s in data.spans
+                      if s.operation == "model.invoke" and s.attributes.get("kind") == "chat"]
+        chat_ids = {s.span_id for s in chat_spans}
+        chat_usage = [u for u in data.usage if u.span_id in chat_ids]
+        chat_summary = summarize_usage(chat_spans, chat_usage) if data.usage_summary else None
         return templates.TemplateResponse(
             request=request,
             name="evidence.html",
             context={
                 "evidence": data,
+                "chat_summary": chat_summary,
             },
         )
 

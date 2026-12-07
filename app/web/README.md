@@ -12,6 +12,8 @@
 
 Run hoặc kết quả không thuộc owner trả 404; chuyển trạng thái không hợp lệ trả 409; hàng đợi đầy hoặc manager không sẵn sàng trả 503. Giao diện hiển thị 50 dòng mỗi trang, không cắt dữ liệu khỏi API; kết quả không đầy đủ được đánh dấu. HTMX và Bootstrap được tải từ CDN; nếu CDN không khả dụng, liên kết refresh vẫn cho phép cập nhật trạng thái thủ công.
 
+Trang evidence trình bày `usage_summary` và `durations` từ API: invocation/attempt, embedding items, lỗi/retry, token tổng và phần đã ghi khi tổng thiếu, processing/wait/queue và elapsed. Token chat dùng lại cùng phép tổng hợp cho các record chat; cached là một phần của input. SQL hiển thị từng span, không cộng duration. Cost chỉ là ước tính khi có pricing và đủ số đo, không phải chi phí hóa đơn; `unknown` khác 0. Run cũ thiếu dữ liệu vẫn đọc được, run đang chờ hiển thị thời lượng tích lũy tới lúc đọc. Chi tiết và giới hạn đo tại [contract](../../docs/01-shared-contracts.md).
+
 ## Demo cục bộ
 
 Chỉ dùng database PostgreSQL **riêng, không chứa dữ liệu thật**. Cần Python 3.13, Docker, `uv` và kết nối để cài package và tải tài nguyên CDN. Ví dụ dưới dùng môi trường tạm; không sửa manifest hoặc lockfile chung:

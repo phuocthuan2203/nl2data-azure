@@ -17,6 +17,38 @@
 {% if not history.value %}<p>No validation or correction recorded.</p>{% endif %}
 <h2>Trace spans</h2>
 {% for span in evidence.spans %}<details class="mb-2"><summary>{{ span.operation }} · {{ span.component }} · {{ span.status }}</summary><pre class="text-wrap">{{ span.model_dump_json(indent=2) }}</pre></details>{% else %}<p>No trace spans recorded.</p>{% endfor %}
-<h2>Usage and estimated cost</h2>
+<h2>Usage and duration summary</h2>
+<p>Durations and usage are accumulated so far; a run may still be active or waiting.</p>
+{% macro value(v) %}{{ v if v is not none else 'unknown' }}{% endmacro %}
+{% macro tokens(label, total, known) %}<li>{{ label }}: {% if total is not none %}{{ total }}{% else %}unknown ({{ known }} recorded, partial){% endif %}</li>{% endmacro %}
+{% set u = evidence.usage_summary %}
+{% if u %}
+<ul>
+<li>Chat invocations: {{ u.chat_invocations }}; attempts: {{ u.chat_attempts }}</li>
+<li>Embedding invocations: {{ u.embedding_invocations }}; attempts: {{ u.embedding_attempts }}; input items attempted: {{ value(u.embedding_attempted_items) }}; successful: {{ value(u.embedding_successful_items) }}</li>
+<li>Failed attempts: {{ u.failed_attempts }}; retries: {{ u.retries }}</li>
+<li>Unclassified attempts: {{ u.unknown_kind_attempts }}; unclassified invocations: {{ u.unknown_kind_invocations }}; unknown status: {{ u.unknown_status_attempts }}; incomplete invocations: {{ u.incomplete_invocations }}</li>
+{{ tokens('Input tokens', u.input_tokens, u.known_input_tokens) }}
+{{ tokens('Output tokens', u.output_tokens, u.known_output_tokens) }}
+{{ tokens('Cached input tokens (included in input)', u.cached_tokens, u.known_cached_tokens) }}
+</ul>
+{% if chat_summary %}<p>Chat records only{% if u.unknown_kind_attempts or u.unknown_kind_invocations %} (unclassified records excluded){% endif %}:</p><ul>
+{{ tokens('Chat input tokens', chat_summary.input_tokens, chat_summary.known_input_tokens) }}
+{{ tokens('Chat output tokens', chat_summary.output_tokens, chat_summary.known_output_tokens) }}
+{{ tokens('Chat cached input tokens', chat_summary.cached_tokens, chat_summary.known_cached_tokens) }}
+</ul>{% endif %}
+<p>Estimated cost: {% if u.estimated_cost is not none %}{{ u.estimated_cost }} (estimate, not billed cost){% else %}unknown — pricing or required usage measurements unavailable{% endif %}. Pricing version: {{ u.pricing_versions|join(', ') if u.pricing_versions else 'unknown' }}.</p>
+{% else %}<p>Usage summary: unknown (not available for this record).</p>{% endif %}
+{% set d = evidence.durations %}
+<ul><li>Total elapsed: {{ value(evidence.elapsed_seconds) }} seconds</li>
+<li>Active processing: {{ value(d.processing_seconds if d else none) }} seconds</li>
+<li>Clarification waiting: {{ value(d.clarification_wait_seconds if d else none) }} seconds</li>
+<li>Queue waiting: {{ value(d.queue_wait_seconds if d else none) }} seconds</li></ul>
+<h3>SQL execution attempts</h3>
+{% set sql = namespace(found=false) %}
+{% for span in evidence.spans if span.operation == 'sql.execute' %}
+{% set sql.found = true %}<p>Candidate: {{ span.attributes.get('candidate_id', 'unknown') }} · Duration: {% if span.ended_at and span.started_at %}{{ '%.3f'|format((span.ended_at - span.started_at).total_seconds() * 1000) }} ms{% else %}unknown{% endif %} · Outcome: {% set outcome = namespace(value=none) %}{% for event in span.events if event.name == 'sql_execution' %}{% set outcome.value = event.payload.get('status') %}{% endfor %}{{ value(outcome.value) }}</p>
+{% endfor %}{% if not sql.found %}<p>No SQL execution spans recorded.</p>{% endif %}
+<h2>Usage and estimated cost details</h2>
 {% for item in evidence.usage %}<details class="mb-2"><summary>{{ item.model }} · {{ item.status }} · estimated cost: {{ item.estimated_cost if item.estimated_cost is not none else 'unknown' }}</summary><pre class="text-wrap">{{ item.model_dump_json(indent=2) }}</pre></details>{% else %}<p>No usage recorded.</p>{% endfor %}
 {% endblock %}
