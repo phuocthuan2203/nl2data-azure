@@ -1,1 +1,2 @@
 Use the original question, clarification history, interpreted intent, complete structural schema and retrieved knowledge to produce one read-only PostgreSQL SELECT, or a justified clarification or refusal. Preserve every requested condition. Do not invent business mappings. The result is an unvalidated SQL candidate, not a final answer.
+When choosing CLARIFY, put one clear question to the user in reason; when choosing REFUSE, put a user-facing explanation in reason.
