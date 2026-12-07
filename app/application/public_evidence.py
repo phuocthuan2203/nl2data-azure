@@ -4,7 +4,7 @@ from app.contracts.models import ErrorInfo
 
 EVENT_FIELDS = {
     "knowledge": {"ids", "items", "queries", "limits_reached"},
-    "retrieval": {"knowledge_ids", "items", "limits_reached"},
+    "retrieval": {"knowledge_ids", "items", "queries", "limits_reached"},
     "graph_retrieval": {"selected_ids", "paths", "limits", "context_tokens"},
     "knowledge_reused": {"knowledge_ids"},
     "execution": {"candidate_id", "result_id", "status"},
@@ -13,6 +13,7 @@ EVENT_FIELDS = {
     "correction": {"candidate_id", "result_id", "attempt", "source"},
     "attempt": {"invocation_id", "attempt", "status", "error_code"},
     "decision": {"action"},
+    "decision_validation": {"error_types", "action", "sql_present", "message_present"},
 }
 ATTRIBUTES = {"target", "knowledge_version", "kind", "model_version", "implementation_version",
               "prompt_id", "prompt_version", "result_id"}

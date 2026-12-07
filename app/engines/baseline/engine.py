@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from app.contracts.models import (
     Action,
@@ -113,7 +113,24 @@ class BaselineEngine:
                     output_schema=Decision.model_json_schema(),
                 )
                 response = await self.model_factory(recorder).invoke(request)
-                decision = Decision.model_validate_json(response.content)
+                try:
+                    decision = Decision.model_validate_json(response.content)
+                except ValidationError as exc:
+                    try:
+                        parsed = json.loads(response.content)
+                    except (ValueError, TypeError):
+                        parsed = {}
+                    if not isinstance(parsed, dict):
+                        parsed = {}
+                    action = parsed.get("action")
+                    span.event("decision_validation", {
+                        "error_types": sorted({str(error["type"]) for error in exc.errors(
+                            include_input=False, include_context=False, include_url=False)}),
+                        "action": action if action in ("answer", "clarify", "refuse") else None,
+                        "sql_present": bool(parsed.get("sql")),
+                        "message_present": bool(parsed.get("message")),
+                    })
+                    raise
                 span.event("decision", {"action": decision.action})
                 if decision.action == "clarify":
                     if len(context.interactions) >= context.profile.max_clarification_turns:
