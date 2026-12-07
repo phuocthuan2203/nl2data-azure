@@ -15,4 +15,6 @@ Lệnh `search-smoke` chuẩn bị hybrid Search và embedding qua Azure CLI ide
 
 Đã bổ sung count toàn graph trước/sau ingest và khi verify để phát hiện partition khác, thay vì suy số lượng toàn graph từ readback một partition. Fixture kiểm dữ liệu ngoài scope và không ghi thêm; 35 passed, 2 skipped, Ruff đạt. Count và format edge vẫn cần kiểm tra live; các phép kiểm không phải transaction.
 
+Kiểm metadata chỉ đọc: Azure CLI có account `Enabled`; Cosmos account `azure-experiment-gremlin` đặt consistency `Session`, local authentication chưa bị vô hiệu hóa. Database `nl2data` liệt kê một graph `knowledge` với partition `/pk`; chưa có graph riêng `nl2data-financial`. Các biến cấu hình Gremlin, Search và embedding cho công cụ đều chưa được đặt trong môi trường phiên này. Chỉ kiểm tra tên và trạng thái biến, không đọc key/token. Metadata không chứng minh quyền data-plane, connectivity hoặc read-your-writes; cần kiểm sau khi owner cấp quyền và cho phép thao tác.
+
 Chưa tạo graph hay chạy live. Cần owner cho phép tạo graph riêng với partition `/partition`, ingest và readback, cấp credential data-plane và quyền Search/embedding cho truy vấn synthetic. Chưa có counts, traversal hoặc Search live để báo cáo.
