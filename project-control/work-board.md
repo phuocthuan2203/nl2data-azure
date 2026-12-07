@@ -15,7 +15,7 @@ Chỉ phiên điều phối hoặc tích hợp được chỉ định cập nh�
 
 ### PRE-EVAL-01
 
-Đã triển khai nguyên tắc clarification tổng quát và trang tổng hợp usage/duration dựa trên evidence hiện có; regression offline PostgreSQL synthetic và kiểm tra contract được thực hiện trong assignment tích hợp. Kiểm thử fixture không chứng minh chất lượng quyết định Interpreter. Live trên revision mới và development evaluation chưa thực hiện; các điều kiện evaluator độc lập vẫn áp dụng.
+Đã triển khai nguyên tắc clarification tổng quát và trang tổng hợp usage/duration dựa trên evidence hiện có; regression offline PostgreSQL synthetic trên feature và merge `c9a013f` đều đạt 164 passed, 2 Azure smoke skipped; Ruff và `git diff --check` đạt. Lần chạy đầu có một lỗi fixture do `wp072_test` chưa migration; sau khi khởi tạo database synthetic riêng, test và toàn suite chạy lại đạt. Kiểm thử fixture không chứng minh chất lượng quyết định Interpreter. Live trên revision mới và development evaluation chưa thực hiện; các điều kiện evaluator độc lập vẫn áp dụng.
 
 ### UAT-INTEGRATION-01
 
