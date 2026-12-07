@@ -1,0 +1,41 @@
+# Secrets and authentication
+.env
+.env.*
+!.env.example
+**/*credentials*
+**/*credential*
+**/*token*
+**/*auth*.json
+**/auth/
+**/.azure/
+**/.aws/
+
+# Python
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local runtime artifacts
+*.log
+logs/
+artifacts/
+.cache/
+
+# Database data and dumps
+*.dump
+*.sql
+*.sql.gz
+*.backup
+*.sqlite
+*.db
+
+# Private evaluation and traces
+formal/
+private/
+evaluator/
+**/*trace*
+**/*gold*
+**/*oracle*
