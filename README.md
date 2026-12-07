@@ -1,21 +1,21 @@
 # NL2Data Azure
 
-A clean second-generation implementation of the Reliable Natural Language to Relational Data System (NL2Data), developed for Azure.
+Triển khai thế hệ thứ hai, độc lập và mới, của Hệ thống chuyển đổi ngôn ngữ tự nhiên thành dữ liệu quan hệ (NL2Data) trên Azure.
 
-## Research objective
+## Mục tiêu nghiên cứu
 
-Evaluate a conventional non-graph RAG baseline against a graph-based multi-agent proposed engine for one-target financial database questions, with independent validation, bounded correction, and Answer, Clarification, and Refusal outcomes.
+So sánh baseline RAG thông thường, không dùng đồ thị, với engine đề xuất dựa trên đồ thị và đa tác tử cho các câu hỏi về cơ sở dữ liệu Financial đã biết trước trong mỗi lượt. Hệ thống có kiểm chứng độc lập, hiệu chỉnh có giới hạn và các kết quả Answer, Clarification, Refusal.
 
-## December 2026 transition
+## Chuyển đổi tháng 12/2026
 
-This repository begins the December 2026 transition using approximately $100 in Azure for Students credit. Scope is I1 only. I2, I3, and Product-Complete are out of scope.
+Repository này khởi đầu quá trình chuyển đổi trong tháng 12/2026, với khoảng 100 USD tín dụng Azure for Students. Phạm vi chỉ gồm I1. I2, I3 và Product-Complete nằm ngoài phạm vi.
 
-## Current phase
+## Giai đoạn hiện tại
 
-P1 bootstrap and authoritative asset recovery. Application implementation has not started. Next: refine the SRS and project design from verified assets.
+Khởi tạo P1 và khôi phục danh mục tài sản có thẩm quyền. Chưa bắt đầu triển khai ứng dụng. Bước tiếp theo là hiệu chỉnh SRS và thiết kế dự án dựa trên các tài sản đã xác minh.
 
-## Project knowledge
+## Tài liệu dự án
 
-- [Asset inventory](docs/transition/asset-inventory.md)
-- [Implementation lessons](docs/transition/implementation-lessons.md)
-- [Operating principles](AGENTS.md)
+- [Danh mục tài sản](docs/transition/asset-inventory.md)
+- [Bài học triển khai](docs/transition/implementation-lessons.md)
+- [Nguyên tắc vận hành](AGENTS.md)
