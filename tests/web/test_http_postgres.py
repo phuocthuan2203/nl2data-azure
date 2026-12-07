@@ -2,6 +2,7 @@
 
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -112,10 +113,11 @@ def test_http_and_web_lifecycle():
                     estimated_cost=Decimal("0.01"),
                 )
             )
+            count = 1 if context.original_question == "scalar" else 105
             result = QueryResult(
                 columns=(Column(name="amount", database_type="numeric"),),
-                rows=tuple((encode_value(Decimal(f"{i}.50")),) for i in range(105)),
-                row_count=105,
+                rows=tuple((encode_value(Decimal(f"{i}.50")),) for i in range(count)),
+                row_count=count,
                 is_complete=True,
             )
             await store.save_result(
@@ -195,6 +197,9 @@ def test_http_and_web_lifecycle():
             assert "Next" in client.get(f"/runs/{run_id}").text
             assert "fixture" in client.get(f"/runs/{run_id}/evidence").text
             assert len(client.get(f"/api/runs/{run_id}/evidence").json()["usage"]) == 1
+            scalar = start(client, "scalar")
+            wait(client, scalar, "COMPLETED")
+            assert "0.50" in client.get(f"/runs/{scalar}").text
             for path in (
                 f"/api/runs/{run_id}",
                 f"/api/runs/{run_id}/result",
@@ -214,18 +219,13 @@ def test_http_and_web_lifecycle():
                 ).status_code
                 == 404
             )
-            assert (
-                client.post(
+            def reply():
+                return client.post(
                     f"/api/runs/{clarification}/clarifications", json={"reply": "2024"}
                 ).status_code
-                == 202
-            )
-            assert (
-                client.post(
-                    f"/api/runs/{clarification}/clarifications", json={"reply": "2024"}
-                ).status_code
-                == 409
-            )
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                assert sorted(pool.map(lambda _: reply(), range(2))) == [202, 409]
             assert wait(client, clarification, "COMPLETED")["terminal_action"] == "ANSWER"
             refusal = start(client, "refuse")
             assert wait(client, refusal, "COMPLETED")["terminal_action"] == "REFUSE"
