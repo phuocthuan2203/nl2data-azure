@@ -152,3 +152,51 @@ def test_migration_and_round_trip():
         asyncio.run(run())
     finally:
         command.downgrade(config, "base")
+
+
+@pytest.mark.skipif(not os.environ.get("WP01_TEST_DATABASE_URL"), reason="isolated PostgreSQL required")
+def test_legacy_json_evidence_remains_unknown():
+    from app.application.run_manager import RunManager
+    from app.persistence.schema import UsageRow
+
+    url = os.environ["WP01_TEST_DATABASE_URL"]
+    assert url.rsplit("/", 1)[-1] == "wp01_test"
+    config = Config()
+    config.set_main_option("script_location", "migrations")
+    config.set_main_option("sqlalchemy.url", url)
+    command.upgrade(config, "head")
+
+    async def exercise():
+        engine = create_async_engine(url)
+        store = Store(engine)
+        now, run_id, span_id = datetime.now(UTC), uuid4(), uuid4()
+        profile = ExecutionProfile(name="test", version="1", model="fixture",
+            max_clarification_turns=1, max_correction_attempts=0, sql_timeout_seconds=1,
+            processing_timeout_seconds=3, knowledge_version="1", data_version="1", prompt_version="1")
+        context = RunContext(run_id=run_id, owner_id="owner", engine="fixture",
+                             target="financial", original_question="synthetic", profile=profile)
+        await store.save_run(RunRecord(context=context, status=RunStatus.COMPLETED,
+                                       created_at=now, completed_at=now))
+        await store.save_span(TraceSpan(span_id=span_id, run_id=run_id, operation="model.invoke",
+            component="llm", status="success", started_at=now, ended_at=now,
+            attributes={"kind": "embedding"}))
+        old_usage = Usage(invocation_id=uuid4(), run_id=run_id, span_id=span_id, model="m",
+                          deployment="d", status="success", input_tokens=5)
+        payload = old_usage.model_dump(mode="json", exclude={"embedding_input_items"})
+        async with store.sessions.begin() as session:
+            session.add(UsageRow(invocation_id=old_usage.invocation_id, run_id=run_id,
+                                 span_id=span_id, data=payload))
+        await store.save_usage(old_usage)
+        with pytest.raises(ValueError, match="identity"):
+            await store.save_usage(old_usage.model_copy(update={"embedding_input_items": 1}))
+        evidence = await RunManager(store, {}, {}).evidence("owner", run_id)
+        assert evidence.usage[0].embedding_input_items is None
+        assert evidence.usage_summary.embedding_attempted_items is None
+        assert evidence.usage_summary.unknown_embedding_item_attempts == 1
+        assert evidence.durations.processing_seconds is None and not evidence.durations.complete
+        await engine.dispose()
+
+    try:
+        asyncio.run(exercise())
+    finally:
+        command.downgrade(config, "base")

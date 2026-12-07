@@ -162,6 +162,9 @@ def test_both_engines_http_and_durable_evidence():
         assert decode_value(result(baseline_id)["rows"][0][0]) == 5
         baseline_evidence = client.get(f"/api/runs/{baseline_id}/evidence").json()
         assert baseline_evidence["engine"] == "baseline"
+        sql_span = next(s for s in baseline_evidence["spans"] if s["operation"] == "sql.execute")
+        assert sql_span["started_at"] and sql_span["ended_at"]
+        assert sql_span["events"][0]["payload"]["status"] == "SUCCESS"
         assert baseline_evidence["selected_sql"] == "SELECT sum(amount) FROM example"
         assert baseline_evidence["selected_result_id"] == baseline_evidence["delivered_result_id"]
         baseline_events = [e for span in baseline_evidence["spans"] for e in span["events"]]
@@ -175,6 +178,10 @@ def test_both_engines_http_and_durable_evidence():
         assert correction["status"].lower() == "completed", correction
         evidence = client.get(f"/api/runs/{correction_id}/evidence").json()
         assert evidence["profile"]["knowledge_version"] == "i1-financial-v1"
+        sql_spans = [s for s in evidence["spans"] if s["operation"] == "sql.execute"]
+        assert len(sql_spans) == 2
+        assert all(s["started_at"] and s["ended_at"] for s in sql_spans)
+        assert all(s["events"][0]["payload"]["status"] == "SUCCESS" for s in sql_spans)
         assert evidence["selected_candidate_id"] and evidence["selected_sql"] == "SELECT sum(amount) FROM example"
         assert evidence["selected_result_id"] == evidence["delivered_result_id"]
         assert evidence["delivered_result_id"] == client.get(f"/api/runs/{correction_id}/result").json()["result_id"]

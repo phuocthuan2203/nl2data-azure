@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.application.measurement import summarize_durations, summarize_usage, transition
 from app.application.public_evidence import public_span, public_usage
 from app.contracts.models import (
     Action,
@@ -109,6 +110,7 @@ class RunManager:
                         stage="run_manager",
                     ).model_dump(mode="json")
                     row.completed_at = datetime.now(UTC)
+                    transition(session, row.run_id, RunStatus.FAILED, row.completed_at, interrupted=True)
                 else:
                     queued.append(row.run_id)
             if len(queued) > self.queue.maxsize:
@@ -212,6 +214,7 @@ class RunManager:
                     )
                 )
                 await session.flush()
+                transition(session, context.run_id, RunStatus.QUEUED, now)
                 message = MessageRecord(
                     message_id=uuid4(),
                     run_id=context.run_id,
@@ -248,11 +251,14 @@ class RunManager:
         delivered = view.response.delivered_result_id if view.response else None
         if delivered and (selected is None or selected.result_id != delivered or not selected.is_delivered):
             raise RuntimeError("delivered result linkage is inconsistent")
-        elapsed = ((record.completed_at or datetime.now(UTC)) - record.created_at).total_seconds()
+        end = record.completed_at or datetime.now(UTC)
+        elapsed = (end - record.created_at).total_seconds()
         return EvidenceView(
             run_id=run_id, owner_id=owner_id,
-            spans=tuple(public_span(span) for span in spans),
+            spans=tuple(public_span(span) for span in spans if span.operation != "run.transition"),
             usage=tuple(public_usage(item) for item in usage),
+            usage_summary=summarize_usage(spans, usage),
+            durations=summarize_durations(record, spans, end),
             engine=record.context.engine, target=record.context.target, profile=record.context.profile,
             elapsed_seconds=max(0, elapsed),
             selected_candidate_id=selected.candidate_id if selected else None,
@@ -315,6 +321,7 @@ class RunManager:
                 )
                 row.context = context.model_dump(mode="json")
                 row.status = RunStatus.QUEUED
+                transition(session, run_id, RunStatus.QUEUED, message.created_at)
                 row.response = None
                 view = self._view(row)
             self.queue.put_nowait(run_id)
@@ -347,6 +354,7 @@ class RunManager:
             if row is None or row.status != RunStatus.QUEUED:
                 return
             row.status = RunStatus.PROCESSING
+            transition(session, run_id, RunStatus.PROCESSING, datetime.now(UTC))
             context = RunContext.model_validate(row.context)
         try:
             engine = self.engines[context.engine]
@@ -408,6 +416,8 @@ class RunManager:
             elif delivery_row is not None:
                 delivery_row.data = delivery_record.model_copy(update={"is_delivered": True}).model_dump(mode="json")
             row.status = result.status
+            transition_time = datetime.now(UTC)
+            transition(session, run_id, result.status, transition_time)
             row.result_reference = result.result_reference
             row.outcome_reason = result.outcome_reason
             row.response = result.response.model_dump(mode="json") if result.response else None
@@ -417,7 +427,7 @@ class RunManager:
             if result.status == RunStatus.COMPLETED:
                 row.terminal_action = result.action
             if result.status in (RunStatus.COMPLETED, RunStatus.FAILED):
-                row.completed_at = datetime.now(UTC)
+                row.completed_at = transition_time
             if result.response:
                 msg = MessageRecord(
                     message_id=uuid4(),

@@ -179,3 +179,17 @@ def test_historical_usage_has_unknown_embedding_input_items():
     data = result.usage.model_dump()
     del data["embedding_input_items"]
     assert type(result.usage).model_validate(data).embedding_input_items is None
+
+
+def test_synthetic_embedding_pricing_and_missing_pricing():
+    from decimal import Decimal
+    from app.integrations.llm import Pricing
+
+    rates = Pricing("synthetic-only-v1", Decimal("2"), Decimal("0"))
+    store, run, adapter = setup([Reply()], pricing={"text-embedding-3-small": rates})
+    response = asyncio.run(adapter.embed(EmbeddingRequest(run_id=run, texts=("x",), model_version="v")))
+    assert response.usage.estimated_cost == Decimal("0.000024")
+    assert response.usage.pricing_version == "synthetic-only-v1"
+    store, run, adapter = setup([Reply()])
+    response = asyncio.run(adapter.embed(EmbeddingRequest(run_id=run, texts=("x",), model_version="v")))
+    assert response.usage.estimated_cost is None and response.usage.pricing_version is None

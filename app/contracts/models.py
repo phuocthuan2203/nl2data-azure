@@ -299,11 +299,49 @@ class RunView(Contract):
     error: ErrorInfo | None = None
 
 
+class UsageSummary(Contract):
+    chat_invocations: int
+    chat_attempts: int
+    embedding_invocations: int
+    embedding_attempts: int
+    failed_attempts: int
+    retries: int
+    unknown_kind_attempts: int
+    unknown_kind_invocations: int
+    unknown_status_attempts: int
+    incomplete_invocations: int
+    embedding_attempted_items: int | None
+    embedding_successful_items: int | None
+    input_tokens: int | None
+    output_tokens: int | None
+    cached_tokens: int | None
+    known_input_tokens: int
+    known_output_tokens: int
+    known_cached_tokens: int
+    known_embedding_attempted_items: int
+    unknown_cost_attempts: int
+    unknown_input_token_attempts: int
+    unknown_output_token_attempts: int
+    unknown_cached_token_attempts: int
+    unknown_embedding_item_attempts: int
+    estimated_cost: Decimal | None
+    pricing_versions: tuple[str, ...]
+
+
+class DurationSummary(Contract):
+    processing_seconds: float | None = None
+    clarification_wait_seconds: float | None = None
+    queue_wait_seconds: float | None = None
+    complete: bool = False
+
+
 class EvidenceView(Contract):
     run_id: UUID
     owner_id: str
     spans: tuple[TraceSpan, ...]
     usage: tuple[Usage, ...]
+    usage_summary: UsageSummary | None = None
+    durations: DurationSummary | None = None
     engine: str | None = None
     target: str | None = None
     profile: ExecutionProfile | None = None
