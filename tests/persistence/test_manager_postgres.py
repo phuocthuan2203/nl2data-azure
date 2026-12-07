@@ -464,3 +464,86 @@ def test_worker_failure_stops_admission_and_recovers_queued_work():
         asyncio.run(run())
     finally:
         command.downgrade(config, "base")
+
+
+@pytest.mark.skipif(
+    not os.environ.get("WP01_TEST_DATABASE_URL"), reason="PostgreSQL test URL required"
+)
+def test_clarification_budget_and_refusal():
+    from app.application.run_manager import RunManager
+    from app.contracts.models import Action, EngineResult, ResponseContent, StartRequest
+
+    url = os.environ["WP01_TEST_DATABASE_URL"]
+    assert url.rsplit("/", 1)[-1] == "wp01_test"
+    config = Config()
+    config.set_main_option("script_location", "migrations")
+    config.set_main_option("sqlalchemy.url", url)
+    command.upgrade(config, "head")
+
+    async def run():
+        engine = create_async_engine(url)
+        store = Store(engine)
+        profile = ExecutionProfile(
+            name="evaluation",
+            version="1",
+            model="test",
+            max_clarification_turns=1,
+            max_correction_attempts=2,
+            sql_timeout_seconds=1,
+            processing_timeout_seconds=5,
+            knowledge_version="1",
+            data_version="1",
+            prompt_version="1",
+        )
+
+        class Fixture:
+            async def start(self, context):
+                action = Action.REFUSE if context.original_question == "refuse" else Action.CLARIFY
+                status = RunStatus.COMPLETED if action == Action.REFUSE else RunStatus.WAITING
+                return EngineResult(
+                    run_id=context.run_id,
+                    status=status,
+                    action=action,
+                    response=ResponseContent(message="fixture"),
+                )
+
+            async def resume(self, context):
+                return EngineResult(
+                    run_id=context.run_id,
+                    status=RunStatus.WAITING,
+                    action=Action.CLARIFY,
+                    response=ResponseContent(message="again"),
+                )
+
+        manager = RunManager(store, {"fixture": Fixture()}, {"evaluation": profile})
+        await manager.open()
+
+        def request(question):
+            return StartRequest(
+                engine="fixture", target="financial", question=question, profile="evaluation"
+            )
+
+        async def wait_for(run_id, status):
+            async with asyncio.timeout(5):
+                while True:
+                    view = await manager.poll("owner", run_id)
+                    if view.status == status:
+                        return view
+                    await asyncio.sleep(0.01)
+
+        refused = await manager.start("owner", request("refuse"))
+        refusal = await wait_for(refused.run_id, RunStatus.COMPLETED)
+        assert refusal.initial_action == refusal.terminal_action == Action.REFUSE
+        clarify = await manager.start("owner", request("clarify"))
+        await wait_for(clarify.run_id, RunStatus.WAITING)
+        await manager.resume("owner", clarify.run_id, "reply")
+        failed = await wait_for(clarify.run_id, RunStatus.FAILED)
+        assert failed.initial_action == Action.CLARIFY and failed.terminal_action is None
+        assert failed.error.code == "ValueError"
+        await manager.close()
+        await engine.dispose()
+
+    try:
+        asyncio.run(run())
+    finally:
+        command.downgrade(config, "base")
