@@ -4,7 +4,10 @@ import json
 
 import pytest
 
-from app.integrations.gremlin.adapter import ADD_EDGE, ADD_VERTEX, EDGES, VERTICES, CosmosGremlinGraph, compare
+from app.integrations.gremlin.adapter import (
+    ADD_EDGE, ADD_VERTEX, EDGES, VERTICES, GET_VERTEX, GET_IN_EDGES, GET_OUT_EDGES,
+    CosmosGremlinGraph, CosmosTraversal, compare,
+)
 from app.knowledge.graph.projection import project
 
 
@@ -20,6 +23,12 @@ class FixtureTransport:
             return copy.deepcopy([v for v in self.vertices.values() if v["properties"]["partition"][0]["value"] == p])
         if query == EDGES:
             return copy.deepcopy([e for e in self.edges.values() if self.vertices[e["outV"]]["properties"]["partition"][0]["value"] == p])
+        if query == GET_VERTEX:
+            vertex = self.vertices.get(bindings["id"])
+            return copy.deepcopy([vertex] if vertex and vertex["properties"]["partition"][0]["value"] == p else [])
+        if query in (GET_OUT_EDGES, GET_IN_EDGES):
+            key = "outV" if query == GET_OUT_EDGES else "inV"
+            return copy.deepcopy([e for e in self.edges.values() if e[key] == bindings["id"] and e["label"] == bindings["label"]][:bindings["n"]])
         self.writes += 1
         if query == ADD_VERTEX:
             assert bindings["id"] not in self.vertices
@@ -89,4 +98,22 @@ def test_resumes_partial_ingestion_and_rejects_bad_scope():
         broken["vertices"][0]["version"] = "different"
         with pytest.raises(ValueError, match="scope"):
             await adapter.ingest(broken)
+    asyncio.run(check())
+
+
+def test_bounded_gremlin_traversal():
+    async def check():
+        graph, transport = project(), FixtureTransport()
+        adapter = CosmosGremlinGraph(transport, graph["target"], graph["version"])
+        await adapter.ingest(graph)
+        traversal = CosmosTraversal(transport, graph["target"], graph["version"])
+        node = next(v for v in graph["vertices"] if v["id"].endswith(":K060"))
+        assert await traversal.get(node["id"]) == node
+        edges, truncated = await traversal.edges(node["id"], "DEPENDS_ON", "out", 1)
+        assert not truncated and len(edges) == 1 and edges[0]["target"].endswith(":K012")
+        hub = next(e["target"] for e in graph["edges"] if e["label"] == "USES_COLUMN" and e["target"].endswith(":public.district.district_id"))
+        edges, truncated = await traversal.edges(hub, "USES_COLUMN", "in", 2)
+        assert len(edges) == 2 and truncated
+        with pytest.raises(ValueError, match="scope"):
+            await traversal.get("other:wrong:KnowledgeUnit:K060")
     asyncio.run(check())

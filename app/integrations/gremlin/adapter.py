@@ -122,3 +122,47 @@ class CosmosGremlinGraph:
         compare(graph, result)
         return {"vertices": dict(Counter(v["label"] for v in result["vertices"])),
                 "edges": dict(Counter(e["label"] for e in result["edges"]))}
+
+
+GET_VERTEX = "g.V([p, id])"
+GET_OUT_EDGES = "g.V([p, id]).outE().hasLabel(label).limit(n)"
+GET_IN_EDGES = "g.V([p, id]).inE().hasLabel(label).limit(n)"
+
+
+class CosmosTraversal:
+    """Scoped, bounded traversal operations for retrieval."""
+
+    def __init__(self, transport: Transport, target: str, version: str):
+        graph = CosmosGremlinGraph(transport, target, version)
+        self.transport, self.target, self.version = transport, target, version
+        self.partition = graph.partition
+
+    async def get(self, identifier):
+        if not identifier.startswith(f"{self.partition}:"):
+            raise ValueError("Vertex identity outside graph scope")
+        rows = await self.transport.submit(GET_VERTEX, {"p": self.partition, "id": identifier})
+        if len(rows) > 1:
+            raise ValueError("Duplicate vertex identity")
+        if not rows:
+            return None
+        node = _vertex(rows[0], self.partition)
+        if node["id"] != identifier or node["target"] != self.target or node["version"] != self.version:
+            raise ValueError("Vertex scope mismatch")
+        return node
+
+    async def edges(self, identifier, label, direction, limit):
+        if not identifier.startswith(f"{self.partition}:") or direction not in {"in", "out"} or limit < 1:
+            raise ValueError("Invalid traversal")
+        if label not in {"HAS_TABLE", "HAS_COLUMN", "REFERENCES", "USES_COLUMN", "DEPENDS_ON"}:
+            raise ValueError("Invalid edge label")
+        query = GET_OUT_EDGES if direction == "out" else GET_IN_EDGES
+        rows = await self.transport.submit(query, {"p": self.partition, "id": identifier, "label": label, "n": limit + 1})
+        edges = [_edge(row) for row in rows]
+        if len(edges) > limit + 1 or len({edge["id"] for edge in edges}) != len(edges):
+            raise ValueError("Invalid traversal response")
+        endpoint = "source" if direction == "out" else "target"
+        if any(edge["label"] != label or edge[endpoint] != identifier or
+               not edge["source"].startswith(f"{self.partition}:") or
+               not edge["target"].startswith(f"{self.partition}:") for edge in edges):
+            raise ValueError("Traversal scope or endpoint mismatch")
+        return sorted(edges[:limit], key=lambda edge: edge["id"]), len(edges) > limit
