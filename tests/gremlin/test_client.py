@@ -1,6 +1,9 @@
 import asyncio
+import base64
 import json
+import sys
 from queue import Queue
+from types import SimpleNamespace
 
 import pytest
 
@@ -81,3 +84,82 @@ def test_driver_transport_graphson_v2_bindings_and_paged_readback():
     assert requests[0]["op"] == "eval"
     assert requests[0]["args"]["gremlin"] == "g.V().has('partition', p)"
     assert requests[0]["args"]["bindings"] == {"p": "synthetic:'quoted'"}
+
+
+def test_real_websocket_transport_with_synthetic_authentication():
+    pytest.importorskip("gremlin_python")
+    web = pytest.importorskip("aiohttp.web")
+    from gremlin_python.driver.client import Client
+    from gremlin_python.driver.serializer import GraphSONSerializersV2d0
+
+    async def check():
+        observed = {}
+
+        def unpack(message):
+            data = message.data
+            size = data[0]
+            assert data[1:1 + size] == b"application/vnd.gremlin-v2.0+json"
+            return json.loads(data[1 + size:])
+
+        def response(request_id, code, data):
+            return {"requestId": request_id,
+                    "status": {"code": code, "message": "", "attributes": {}},
+                    "result": {"data": data, "meta": {}}}
+
+        async def handler(request):
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            query = unpack(await ws.receive())
+            request_id = query["requestId"]["@value"]
+            observed["query"] = query["args"]
+            await ws.send_json(response(request_id, 407, []))
+            auth = unpack(await ws.receive())
+            observed["authenticated"] = (
+                auth["op"] == "authentication" and
+                base64.b64decode(auth["args"]["sasl"]) == b"\x00synthetic-user\x00synthetic-key"
+            )
+            await ws.send_json(response(request_id, 200, [{"id": "synthetic"}]))
+            await ws.close()
+            return ws
+
+        app = web.Application()
+        app.router.add_get("/gremlin", handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        client = Client(f"ws://127.0.0.1:{port}/gremlin", "g", pool_size=1,
+                        username="synthetic-user", password="synthetic-key",
+                        message_serializer=GraphSONSerializersV2d0())
+        try:
+            result = await DriverTransport(client).submit("g.V().has('partition', p)",
+                                                          {"p": "synthetic"})
+        finally:
+            await asyncio.to_thread(client.close)
+            await runner.cleanup()
+        assert result == [{"id": "synthetic"}]
+        assert observed["authenticated"]
+        assert observed["query"]["bindings"] == {"p": "synthetic"}
+
+    asyncio.run(check())
+
+
+def test_tool_closes_client_outside_running_event_loop(monkeypatch):
+    from app.integrations.gremlin import tool
+
+    closed = []
+
+    class Client:
+        def close(self):
+            with pytest.raises(RuntimeError, match="no running event loop"):
+                asyncio.get_running_loop()
+            closed.append(True)
+
+    async def fake_traversal(traversal, graph):
+        return {"status": "ok"}
+
+    monkeypatch.setitem(sys.modules, "synthetic_gremlin_factory", SimpleNamespace(create=Client))
+    monkeypatch.setattr(tool, "verify_traversal", fake_traversal)
+    asyncio.run(tool.run("traversal", "synthetic_gremlin_factory:create"))
+    assert closed == [True]

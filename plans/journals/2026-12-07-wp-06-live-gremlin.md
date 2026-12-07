@@ -25,4 +25,6 @@ az cosmosdb gremlin graph create --resource-group rg-azure-experiment --account-
 
 Runtime ứng dụng tích hợp hiện chỉ nhận `NL2DATA_GRAPH_MODE=fixture` hoặc `disabled`; chưa nối client Cosmos vào profile ứng dụng. Việc nối profile chung và kiểm thử tích hợp ứng dụng cần coordinator WP-10 xử lý; adapter và smoke độc lập không chứng minh runtime ứng dụng đã dùng graph thật.
 
+Kiểm thử loopback với driver 3.8.2, WebSocket thật và credential synthetic phát hiện `client.close()` đồng bộ trong event loop gây `RuntimeError`. Công cụ chuyển thao tác đóng sang worker thread; test lifecycle và ba test driver đạt. Bộ graph/Search trong môi trường dự án đạt 36 passed, 3 skipped; test driver chạy riêng vì dependency chưa có trong manifest. Loopback không kiểm TLS hoặc Azure thực.
+
 Chưa tạo graph hay chạy live. Cần owner cho phép tạo graph riêng với partition `/partition`, ingest và readback, cấp credential data-plane và quyền Search/embedding cho truy vấn synthetic. Chưa có counts, traversal hoặc Search live để báo cáo.

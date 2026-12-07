@@ -67,7 +67,7 @@ async def run(mode, factory):
             result = {"vertices": len(result["vertices"]), "edges": len(result["edges"])}
         print(json.dumps(result, sort_keys=True))
     finally:
-        client.close()
+        await asyncio.to_thread(client.close)
 
 
 def main():
