@@ -27,4 +27,6 @@ Runtime ứng dụng tích hợp hiện chỉ nhận `NL2DATA_GRAPH_MODE=fixture
 
 Kiểm thử loopback với driver 3.8.2, WebSocket thật và credential synthetic phát hiện `client.close()` đồng bộ trong event loop gây `RuntimeError`. Công cụ chuyển thao tác đóng sang worker thread; test lifecycle và ba test driver đạt. Bộ graph/Search trong môi trường dự án đạt 36 passed, 3 skipped; test driver chạy riêng vì dependency chưa có trong manifest. Loopback không kiểm TLS hoặc Azure thực.
 
+Chạy lại toàn bộ suite với driver 3.8.2 nạp tạm bằng `uv run --with`, cùng dependency dự án và Python 3.13: 80 passed, 31 skipped, hai cảnh báo deprecation; Ruff đạt. Không sửa manifest/lockfile; các test bỏ qua và live acceptance chưa được chứng minh bằng kết quả này.
+
 Chưa tạo graph hay chạy live. Cần owner cho phép tạo graph riêng với partition `/partition`, ingest và readback, cấp credential data-plane và quyền Search/embedding cho truy vấn synthetic. Chưa có counts, traversal hoặc Search live để báo cáo.
