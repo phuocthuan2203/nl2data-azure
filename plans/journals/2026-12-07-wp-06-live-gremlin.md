@@ -17,4 +17,12 @@ Lệnh `search-smoke` chuẩn bị hybrid Search và embedding qua Azure CLI ide
 
 Kiểm metadata chỉ đọc: Azure CLI có account `Enabled`; Cosmos account `azure-experiment-gremlin` đặt consistency `Session`, local authentication chưa bị vô hiệu hóa. Database `nl2data` liệt kê một graph `knowledge` với partition `/pk`; chưa có graph riêng `nl2data-financial`. Các biến cấu hình Gremlin, Search và embedding cho công cụ đều chưa được đặt trong môi trường phiên này. Chỉ kiểm tra tên và trạng thái biến, không đọc key/token. Metadata không chứng minh quyền data-plane, connectivity hoặc read-your-writes; cần kiểm sau khi owner cấp quyền và cho phép thao tác.
 
+Metadata database ghi throughput provisioned 400 RU/s. Azure CLI hướng dẫn bỏ `--throughput` khi dùng shared throughput của database, trừ khi muốn dedicated throughput. Lệnh tạo dự kiến bên dưới **chưa chạy**, cần owner cho phép; vẫn phát sinh sử dụng tài nguyên chia sẻ và lưu trữ, không suy ra tổng chi phí bằng không:
+
+```bash
+az cosmosdb gremlin graph create --resource-group rg-azure-experiment --account-name azure-experiment-gremlin --database-name nl2data --name nl2data-financial --partition-key-path /partition
+```
+
+Runtime ứng dụng tích hợp hiện chỉ nhận `NL2DATA_GRAPH_MODE=fixture` hoặc `disabled`; chưa nối client Cosmos vào profile ứng dụng. Việc nối profile chung và kiểm thử tích hợp ứng dụng cần coordinator WP-10 xử lý; adapter và smoke độc lập không chứng minh runtime ứng dụng đã dùng graph thật.
+
 Chưa tạo graph hay chạy live. Cần owner cho phép tạo graph riêng với partition `/partition`, ingest và readback, cấp credential data-plane và quyền Search/embedding cho truy vấn synthetic. Chưa có counts, traversal hoặc Search live để báo cáo.
