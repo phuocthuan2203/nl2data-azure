@@ -328,3 +328,19 @@ def test_postgres_durable_result_and_evidence():
         asyncio.run(exercise())
     finally:
         command.downgrade(migration, "base")
+
+
+@pytest.mark.parametrize("status", [ExecutionStatus.EXECUTION_ERROR, ExecutionStatus.TIMEOUT])
+def test_sql_execution_span_records_failed_outcome(status):
+    class Executor:
+        async def execute(self, request):
+            return SqlOutcome(status=status)
+
+    board, _, store = run(Executor())
+    execution = board.execution_outcomes[0]
+    sql_span = next(span for span in store.spans.values() if span.operation == "sql.execute")
+    assert sql_span.parent_span_id == board.evidence_span_ids[0]
+    assert sql_span.started_at <= sql_span.ended_at
+    assert sql_span.attributes["candidate_id"] == str(execution.candidate_id)
+    assert sql_span.attributes["result_id"] == str(execution.result_id)
+    assert sql_span.events[0].payload["status"] == status.value

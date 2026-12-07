@@ -157,3 +157,25 @@ def test_versioned_cost_and_unknown_cached_usage():
     assert response.usage.estimated_cost == Decimal("0.000034")
     assert response.usage.pricing_version == "rates-v1"
     assert price.estimate(12, 3, None) is None
+
+
+def test_embedding_batch_attempts_preserve_counts_and_unknown_usage():
+    class RateLimit(Exception):
+        status_code = 429
+
+    reply = Reply()
+    reply.data = [NS(index=0, embedding=[0.1, 0.2]), NS(index=1, embedding=[0.3, 0.4])]
+    reply.usage = None
+    store, run, adapter = setup([RateLimit(), reply])
+    asyncio.run(adapter.embed(EmbeddingRequest(run_id=run, texts=("x", "y"), model_version="v")))
+    attempts = list(store.usages.values())
+    assert [(u.status, u.embedding_input_items) for u in attempts] == [("error", 2), ("success", 2)]
+    assert all(u.input_tokens is None for u in attempts)
+
+
+def test_historical_usage_has_unknown_embedding_input_items():
+    store, run, adapter = setup([Reply()])
+    result = asyncio.run(adapter.embed(EmbeddingRequest(run_id=run, texts=("x",), model_version="v")))
+    data = result.usage.model_dump()
+    del data["embedding_input_items"]
+    assert type(result.usage).model_validate(data).embedding_input_items is None

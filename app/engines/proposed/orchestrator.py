@@ -178,10 +178,16 @@ class ProposedOrchestrator:
                         nonlocal board, stage
                         stage = "execution"
                         candidate = current.sql_candidates[-1]
-                        outcome = await self.executor.execute(SqlRequest(run_id=context.run_id,
-                            target=context.target, sql=candidate.sql,
-                            timeout_seconds=context.profile.sql_timeout_seconds))
-                        execution = Execution(candidate_id=candidate.candidate_id, result_id=uuid4(),
+                        result_id = uuid4()
+                        async with self.recorder.span("sql.execute", parent_span_id=span.span_id,
+                                attributes={"candidate_id": str(candidate.candidate_id),
+                                            "result_id": str(result_id)}) as sql_span:
+                            outcome = await self.executor.execute(SqlRequest(run_id=context.run_id,
+                                target=context.target, sql=candidate.sql,
+                                timeout_seconds=context.profile.sql_timeout_seconds))
+                            sql_span.event("sql_execution", {"candidate_id": str(candidate.candidate_id),
+                                "result_id": str(result_id), "status": outcome.status.value})
+                        execution = Execution(candidate_id=candidate.candidate_id, result_id=result_id,
                                               outcome=outcome, evidence_span_id=span.span_id)
                         board = current.model_copy(update={"stage": "executed",
                             "execution_outcomes": current.execution_outcomes + (execution,)})

@@ -161,6 +161,7 @@ class Usage(Contract):
     deployment: str
     status: str
     request_id: str | None = None
+    embedding_input_items: int | None = Field(default=None, ge=0)
     input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
     cached_tokens: int | None = Field(default=None, ge=0)

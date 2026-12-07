@@ -153,15 +153,19 @@ class BaselineEngine:
                         action=Action.REFUSE,
                         response=ResponseContent(message=decision.message),
                     )
-                outcome = await self.executor.execute(
-                    SqlRequest(
-                        run_id=context.run_id,
-                        target=context.target,
-                        sql=decision.sql,
-                        timeout_seconds=context.profile.sql_timeout_seconds,
-                    )
-                )
                 candidate_id, result_id = uuid4(), uuid4()
+                async with recorder.span("sql.execute", parent_span_id=span.span_id,
+                        attributes={"candidate_id": str(candidate_id), "result_id": str(result_id)}) as sql_span:
+                    outcome = await self.executor.execute(
+                        SqlRequest(
+                            run_id=context.run_id,
+                            target=context.target,
+                            sql=decision.sql,
+                            timeout_seconds=context.profile.sql_timeout_seconds,
+                        )
+                    )
+                    sql_span.event("sql_execution", {"candidate_id": str(candidate_id),
+                        "result_id": str(result_id), "status": outcome.status.value})
                 valid = (
                     outcome.status == ExecutionStatus.SUCCESS
                     and outcome.result is not None
