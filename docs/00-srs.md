@@ -262,6 +262,8 @@ Hệ thống hỗ trợ ba hành vi phản hồi:
 
 Hành vi phản hồi phải được phân biệt với trạng thái xử lý.
 
+Nguyên nhân FAILED được phân biệt bằng `outcome_reason`. Thông báo giải thích không biến thất bại thành Refuse hợp lệ; giữ `initial_action` đã xảy ra và `terminal_action` là null nếu không có hành vi nghiệp vụ hợp lệ được chuyển giao.
+
 Các trạng thái xử lý chính:
 
 | Trạng thái | Ý nghĩa |
@@ -269,7 +271,7 @@ Các trạng thái xử lý chính:
 | Processing | Đang xử lý |
 | Waiting | Đang chờ thông tin làm rõ |
 | Completed | Đã hoàn thành xử lý |
-| Failed | Thất bại do lỗi kỹ thuật |
+| Failed | Xử lý thất bại do lỗi kỹ thuật, hết khả năng validation hoặc không xác lập được kết quả đáng tin cậy |
 
 Clarify không phải trạng thái kết thúc nếu người dùng
 vẫn có thể cung cấp thông tin bổ sung.

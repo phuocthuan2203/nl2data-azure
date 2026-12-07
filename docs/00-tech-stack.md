@@ -167,7 +167,7 @@ trong quá trình thiết lập môi trường triển khai.
 
 ### 4.7. Công cụ đánh giá và kiểm thử
 
-Các công nghệ đề xuất, chờ xác nhận TSD-07:
+Các công nghệ hỗ trợ đã được chấp nhận theo TSD-07; phiên bản tương thích được kiểm chứng và pin khi thiết lập:
 
 | Công nghệ | Mục đích |
 |---|---|
@@ -570,7 +570,7 @@ Phương án trình diễn dự phòng tuân thủ
 
 ## 11. Công nghệ đánh giá và kiểm thử
 
-Phương án đề xuất, chờ xác nhận TSD-07.
+Công cụ hỗ trợ đã được chấp nhận theo TSD-07; phiên bản cụ thể được kiểm chứng và pin khi thiết lập.
 
 Evaluator sử dụng Python để thực hiện:
 
@@ -699,7 +699,7 @@ Không tổ chức thêm một giai đoạn thử nghiệm công nghệ
 | TSD-04 | OpenTelemetry, Azure Monitor và PostgreSQL cho bằng chứng xử lý | Đã thống nhất |
 | TSD-05 | Entra ID, Managed Identity, Azure Identity SDK và Key Vault | Đã thống nhất |
 | TSD-06 | Phát triển cục bộ kết nối Azure-managed services, triển khai container theo mốc | Đã thống nhất |
-| TSD-07 | Python evaluator, Pydantic, HTTPX, pytest và Ruff | Chờ xác nhận |
+| TSD-07 | Python 3.13, Pydantic, HTTPX, pytest và Ruff | Đã thống nhất |
 
 ## 15. Các nội dung chưa quyết định
 

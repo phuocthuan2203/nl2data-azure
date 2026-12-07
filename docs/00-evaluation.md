@@ -365,6 +365,8 @@ từng câu hỏi trong benchmark.
 
 Không sử dụng bộ Formal để tinh chỉnh hệ thống.
 
+Baseline có thể được đánh giá development ngay khi E2E và interface evaluator sẵn sàng, không cần chờ Proposed. Kết quả so sánh cuối cần cả hai engine dưới điều kiện tương ứng; khi engine hoặc điều kiện liên quan thay đổi, chạy lại phần bị ảnh hưởng khi cần.
+
 ### 8.2. Đánh giá chính thức
 
 Sử dụng bộ 120 câu hỏi Formal.
@@ -401,6 +403,14 @@ Nếu thực hiện nhiều lần, báo cáo kết quả từng lần và
 thống kê tổng hợp.
 
 Không chỉ lựa chọn lần có kết quả tốt nhất.
+
+Formal có thể chạy ứng dụng local kết nối dịch vụ Azure được phép; không bắt buộc production deployment. Hai engine phải hoàn chỉnh, research regression đạt, evaluator cách ly, điều kiện so sánh tương ứng và cấu hình đã freeze; ghi lại môi trường thực tế. Production authentication, authorization và network vẫn là yêu cầu delivery riêng.
+
+### Công cụ evaluator và tiếp tục phiên
+
+Evaluator là công cụ CLI tự động do owner khởi chạy từ terminal, không cần Codex chạy liên tục. CLI chọn engine, benchmark split và execution profile, gọi HTTP E2E và tự gửi frozen reply được phép chỉ sau yêu cầu clarification hợp lệ; không nhập đáp án thủ công. Terminal hiển thị trạng thái, số ca hoàn tất/tổng, thời gian, số lỗi và usage/cost có sẵn. Evidence từng ca được lưu bền vững tăng dần; báo cáo metric cuối, artifact machine-readable và summary được phép phục vụ phân tích.
+
+Resume sau gián đoạn phải giữ điều kiện đã freeze, định danh case/repetition, lịch sử attempt và mẫu số; không âm thầm bỏ attempt thất bại, chấm trùng hoặc báo cáo chọn lọc. Evaluator dùng session, execution context, storage và ranh giới quyền thực sự độc lập. Tài khoản Codex có thể dùng lại nếu context và credentials evaluator riêng không lộ sang engineering; thư mục riêng hoặc prompt riêng không đủ.
 
 ## 9. Bằng chứng đánh giá
 

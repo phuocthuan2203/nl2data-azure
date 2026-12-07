@@ -163,7 +163,7 @@ flowchart LR
     A -->|Phản hồi và evidence được cấp quyền| R
 ```
 
-Evaluator sử dụng cùng luồng xử lý end-to-end qua HTTP API, không gọi tắt hàm sinh SQL. Ground truth, oracle, frozen replies chưa được phép cung cấp và bằng chứng chấm riêng không được đưa vào runtime. Ranh giới truy cập thực tế được thiết lập ở P4; không coi việc đặt khác thư mục là đủ cách ly.
+Evaluator sử dụng cùng luồng xử lý end-to-end qua HTTP API, không gọi tắt hàm sinh SQL. Ground truth, oracle, frozen replies chưa được phép cung cấp và bằng chứng chấm riêng không được đưa vào runtime. Evaluator là CLI tự động do owner khởi chạy, theo [đặc tả đánh giá](00-evaluation.md#công-cụ-evaluator-và-tiếp-tục-phiên). Session, context, storage và quyền phải cách ly thực tế; có thể dùng lại tài khoản Codex nếu không lộ context và credentials riêng sang engineering. Không coi thư mục hoặc prompt riêng là đủ cách ly.
 
 ### 2.7. Xác thực và quyền sở hữu
 
@@ -1152,7 +1152,7 @@ Năm chỉ số I1 đã thống nhất: SSA, EX, FAA, QT Macro-F1 và CSR. Dev 3
 | Nội dung | Thời điểm xử lý |
 |---|---|
 | Đối chiếu SRS v3.0, evaluation, tech stack hiện hành và quy tắc FAILED/action | Trước triển khai/P4 |
-| TSD-07 | Kiểm tra lựa chọn công nghệ hiện hành; Pydantic đã duyệt trong FD-04 |
+| TSD-07 | Đã thống nhất; kiểm chứng và pin phiên bản tương thích khi triển khai |
 | DDL, Python contracts, typed serialization, pglast, SDK/MAF/Gremlin, pool/timeout/retry | Implementation và test |
 | Azure rights, Key Vault, ngân sách, evaluator isolation | P4 |
 | Dataset import Azure, projection/index/graph readback, retrieval/correction hiệu quả | Implementation và dev evaluation |
