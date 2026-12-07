@@ -21,9 +21,9 @@ Chỉ phiên điều phối hoặc tích hợp được chỉ định cập nh�
 
 Owner UAT yêu cầu accounting knowledge dùng chung, lựa chọn context bảo toàn dependency, validation ngữ nghĩa có evidence và usage/duration đầy đủ hơn. Ba thay đổi đã tích hợp tại `3454f04`, `bc54aa1` và `fb1103e`; quyết định DEC-01–03 nằm trong [thiết kế](../docs/00-project-design.md) và [contract](../docs/01-shared-contracts.md). Kiểm chứng tích hợp synthetic và các giới hạn được ghi tại [báo cáo](../plans/reports/integration-261207-2038-uat-integration.md).
 
-Chưa chuyển ứng dụng owner sang revision mới hoặc chạy lại live; cần owner thực hiện và xác minh cả hai engine. Evaluator vẫn cần isolation E6, xác thực contract synthetic và readiness độc lập trước development evaluation; WP-09.3–09.5 chưa hoàn thành. Không suy ra accuracy từ fixture.
+Chưa chuyển ứng dụng owner sang revision mới hoặc chạy lại live; cần owner thực hiện và xác minh cả hai engine. Owner đã xác nhận isolation evaluator trong threat model user thông thường; xác thực Codex, contract synthetic và readiness độc lập vẫn cần hoàn tất trước development evaluation. WP-09.3–09.5 chưa hoàn thành. Không suy ra accuracy từ fixture.
 
-Ready cho phép bắt đầu phần độc lập, không khẳng định live integration đã sẵn sàng. Chưa xác minh E1–E7; evaluator chỉ được dùng tài sản riêng sau E6. Wave 1 đã tích hợp vào `develop`; Verified ghi nhận kiểm thử local, chưa thay thế acceptance tích hợp hoặc live.
+Ready cho phép bắt đầu phần độc lập, không khẳng định live integration đã sẵn sàng. Owner đã xác minh isolation E6 trong threat model user thông thường; các yêu cầu session, context và quyền cho công việc evaluator vẫn phải được duy trì. Không suy ra các điều kiện E khác đã đạt. Wave 1 đã tích hợp vào `develop`; Verified ghi nhận kiểm thử local, chưa thay thế acceptance tích hợp hoặc live.
 
 | Work Item | Trạng thái | Worker | Branch / workspace | Bằng chứng | Blocker hoặc kiểm chứng còn lại |
 |---|---|---|---|---|---|
@@ -47,7 +47,7 @@ Ready cho phép bắt đầu phần độc lập, không khẳng định live in
 | WP-07.3 | Verified | W4-INTEGRATION | develop | Shared composer/manager, clarification/resume, quota, typed delivery và graph fixture được kiểm local. | Chưa kiểm graph/Search live hoặc MS-04. |
 | WP-08.1 | Verified | WP-10-LIVE-WIRING | develop | Evidence API thêm selected SQL/candidate/result, delivered link, profile và lọc trường công khai; test owner và PostgreSQL. | Cần xác thực production và acceptance đầy đủ. |
 | WP-08.2 | Verified | WP-10-LIVE-WIRING | develop | UI hiển thị SQL, knowledge, validation/correction, usage và lỗi; test HTTP synthetic. | Cần owner thử UI với cả hai dịch vụ live và phân quyền production. |
-| WP-09.1 | Ready | — | — | — | Chỉ chuẩn bị synthetic; E6 và kiểm tra cách ly bắt buộc trước tài sản riêng và hoàn tất. |
+| WP-09.1 | Ready | — | — | Owner xác nhận isolation E6 cho user thông thường; [báo cáo](../plans/reports/2026-12-07-eval-env-01.md). | Xác thực Codex, contract synthetic và readiness evaluator chưa hoàn tất; không chống root hoặc Docker administrator. |
 | WP-09.2 | Pending | — | — | — | Chờ Start: WP-09.1, WP-00.2; tích hợp: WP-08.1. Kiểm chứng E/live theo kế hoạch. |
 | WP-09.3 | Pending | — | — | — | Chờ Start: WP-09.2, WP-10.2; tích hợp: WP-10.3. Kiểm chứng E/live theo kế hoạch. |
 | WP-09.4 | Pending | — | — | — | Chờ Start: WP-09.3; tích hợp: —. Kiểm chứng E/live theo kế hoạch. |

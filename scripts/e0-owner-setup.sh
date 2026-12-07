@@ -77,8 +77,10 @@ fi
 if sudo -H -u nl2eval test -r /var/run/docker.sock || sudo -H -u nl2eval test -w /var/run/docker.sock; then
   echo 'FAIL evaluator can access Docker socket' >&2; exit 1
 fi
-if sudo sudo -n -l -U nl2eval >/dev/null 2>&1; then
-  echo 'FAIL evaluator has sudo permissions' >&2; exit 1
+sudo_status=0
+sudo_policy=$(sudo env LC_ALL=C /usr/bin/sudo -n -l -U nl2eval 2>&1) || sudo_status=$?
+if [[ $sudo_status -gt 1 ]] || ! printf '%s\n' "$sudo_policy" | bash "$repo_root/scripts/e0-sudo-policy-check.sh"; then
+  echo 'FAIL evaluator sudo policy is allowed or could not be verified' >&2; exit 1
 fi
 echo 'PASS evaluator has no Docker socket access or sudo rights'
 sudo -H -u nl2eval env -i HOME="$e0_home" PATH=/usr/bin:/bin LANG=C.UTF-8 bash -eu -c '
