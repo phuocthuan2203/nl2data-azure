@@ -1,0 +1,340 @@
+"""Detached, bounded execution of durable runs in a single application process."""
+
+import asyncio
+import logging
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import select, text
+
+from app.contracts.models import (
+    Action,
+    EngineResult,
+    ErrorInfo,
+    EvidenceView,
+    ExecutionProfile,
+    Interaction,
+    MessageRecord,
+    ResultView,
+    RunContext,
+    RunStatus,
+    RunView,
+    StartRequest,
+)
+from app.contracts.ports import Engine
+from app.persistence.schema import Message, Run
+from app.persistence.store import Store
+
+
+logger = logging.getLogger(__name__)
+
+
+class QueueFull(Exception):
+    """The manager cannot admit another queued run."""
+
+
+class InvalidTransition(Exception):
+    """The requested run transition is not valid."""
+
+
+class RunManager:
+    def __init__(
+        self,
+        store: Store,
+        engines: dict[str, Engine],
+        profiles: dict[str, ExecutionProfile],
+        *,
+        concurrency: int = 5,
+        queue_capacity: int = 100,
+    ):
+        if concurrency < 1 or queue_capacity < 1:
+            raise ValueError("concurrency and queue_capacity must be positive")
+        self.store, self.engines, self.profiles = store, engines, profiles
+        self.queue: asyncio.Queue[UUID] = asyncio.Queue(maxsize=queue_capacity)
+        self.concurrency = concurrency
+        self.workers: list[asyncio.Task] = []
+        self.admission = asyncio.Lock()
+        self._lease = None
+        self._worker_error: BaseException | None = None
+
+    async def open(self) -> None:
+        """Recover durable state before accepting requests; invoke once per process."""
+        if self.workers:
+            raise RuntimeError("manager is already open")
+        self._lease = await self.store.sessions.kw["bind"].connect()
+        acquired = False
+        try:
+            acquired = await self._lease.scalar(text("SELECT pg_try_advisory_lock(574506839124)"))
+            if not acquired:
+                raise RuntimeError("another run manager owns this database")
+            await self._recover()
+        except BaseException:
+            if acquired:
+                await self._lease.execute(text("SELECT pg_advisory_unlock(574506839124)"))
+            await self._lease.close()
+            self._lease = None
+            raise
+        self._worker_error = None
+        self.workers = [asyncio.create_task(self._worker()) for _ in range(self.concurrency)]
+        for worker in self.workers:
+            worker.add_done_callback(self._worker_finished)
+
+    async def _recover(self) -> None:
+        async with self.store.sessions.begin() as session:
+            rows = (
+                await session.scalars(
+                    select(Run)
+                    .where(Run.status.in_([RunStatus.QUEUED, RunStatus.PROCESSING]))
+                    .with_for_update()
+                )
+            ).all()
+            queued = []
+            for row in rows:
+                if row.status == RunStatus.PROCESSING:
+                    row.status = RunStatus.FAILED
+                    row.outcome_reason = "interrupted"
+                    row.error = ErrorInfo(
+                        code="interrupted",
+                        message="Execution interrupted by restart",
+                        stage="run_manager",
+                    ).model_dump(mode="json")
+                    row.completed_at = datetime.now(UTC)
+                else:
+                    queued.append(row.run_id)
+            if len(queued) > self.queue.maxsize:
+                raise QueueFull("durable queue exceeds configured capacity")
+        for run_id in queued:
+            self.queue.put_nowait(run_id)
+
+    def _worker_finished(self, worker: asyncio.Task) -> None:
+        if worker.cancelled():
+            return
+        error = worker.exception()
+        if error is not None:
+            self._worker_error = error
+            logger.error(
+                "Run worker stopped (%s); durable recovery is required", type(error).__name__
+            )
+            for other in self.workers:
+                if other is not worker:
+                    other.cancel()
+
+    async def close(self) -> None:
+        for worker in self.workers:
+            worker.cancel()
+        await asyncio.gather(*self.workers, return_exceptions=True)
+        self.workers.clear()
+        if self._lease is not None:
+            await self._lease.execute(text("SELECT pg_advisory_unlock(574506839124)"))
+            await self._lease.close()
+            self._lease = None
+
+    def _ready(self) -> None:
+        if self._worker_error is not None:
+            raise RuntimeError("run manager failed; restart required") from self._worker_error
+        if not self.workers or any(worker.done() for worker in self.workers):
+            raise RuntimeError("manager is not open")
+
+    async def start(self, owner_id: str, request: StartRequest) -> RunView:
+        self._ready()
+        if request.engine not in self.engines or request.profile not in self.profiles:
+            raise ValueError("unknown engine or profile")
+        context = RunContext(
+            run_id=uuid4(),
+            owner_id=owner_id,
+            engine=request.engine,
+            target=request.target,
+            original_question=request.question,
+            profile=self.profiles[request.profile],
+        )
+        async with self.admission:
+            if self.queue.full():
+                raise QueueFull("run queue is full")
+            now = datetime.now(UTC)
+            async with self.store.sessions.begin() as session:
+                session.add(
+                    Run(
+                        run_id=context.run_id,
+                        owner_id=owner_id,
+                        status=RunStatus.QUEUED,
+                        context=context.model_dump(mode="json"),
+                        created_at=now,
+                    )
+                )
+                await session.flush()
+                message = MessageRecord(
+                    message_id=uuid4(),
+                    run_id=context.run_id,
+                    role="user",
+                    content=request.question,
+                    created_at=now,
+                )
+                session.add(
+                    Message(
+                        message_id=message.message_id,
+                        run_id=context.run_id,
+                        data=message.model_dump(mode="json"),
+                    )
+                )
+            self.queue.put_nowait(context.run_id)
+        return RunView(run_id=context.run_id, owner_id=owner_id, status=RunStatus.QUEUED)
+
+    async def poll(self, owner_id: str, run_id: UUID) -> RunView:
+        async with self.store.sessions() as session:
+            row = await session.scalar(
+                select(Run).where(Run.run_id == run_id, Run.owner_id == owner_id)
+            )
+            if row is None:
+                raise LookupError("run not found")
+            return self._view(row)
+
+    async def evidence(self, owner_id: str, run_id: UUID) -> EvidenceView:
+        spans, usage = await self.store.get_evidence(owner_id, run_id)
+        return EvidenceView(
+            run_id=run_id, owner_id=owner_id, spans=tuple(spans), usage=tuple(usage)
+        )
+
+    async def result(self, owner_id: str, run_id: UUID) -> ResultView:
+        view = await self.poll(owner_id, run_id)
+        result_id = view.response.delivered_result_id if view.response else None
+        if result_id is None:
+            raise LookupError("delivered result not found")
+        record = await self.store.get_result(owner_id, run_id, result_id)
+        if record is None or not record.is_delivered or record.outcome.result is None:
+            raise LookupError("delivered result not found")
+        return ResultView(
+            run_id=run_id, owner_id=owner_id, result_id=result_id, result=record.outcome.result
+        )
+
+    async def resume(self, owner_id: str, run_id: UUID, reply: str) -> RunView:
+        self._ready()
+        async with self.admission:
+            if self.queue.full():
+                raise QueueFull("run queue is full")
+            async with self.store.sessions.begin() as session:
+                row = await session.scalar(
+                    select(Run)
+                    .where(Run.run_id == run_id, Run.owner_id == owner_id)
+                    .with_for_update()
+                )
+                if row is None:
+                    raise LookupError("run not found")
+                if row.status != RunStatus.WAITING:
+                    raise InvalidTransition("run is not waiting")
+                context = RunContext.model_validate(row.context)
+                interaction = Interaction(clarification=row.response["message"], reply=reply)
+                context = context.model_copy(
+                    update={"interactions": (*context.interactions, interaction)}
+                )
+                message = MessageRecord(
+                    message_id=uuid4(),
+                    run_id=run_id,
+                    role="user",
+                    content=reply,
+                    created_at=datetime.now(UTC),
+                )
+                session.add(
+                    Message(
+                        message_id=message.message_id,
+                        run_id=run_id,
+                        data=message.model_dump(mode="json"),
+                    )
+                )
+                row.context = context.model_dump(mode="json")
+                row.status = RunStatus.QUEUED
+                row.response = None
+                view = self._view(row)
+            self.queue.put_nowait(run_id)
+        return view
+
+    @staticmethod
+    def _view(row: Run) -> RunView:
+        return RunView(
+            run_id=row.run_id,
+            owner_id=row.owner_id,
+            status=row.status,
+            initial_action=row.initial_action,
+            terminal_action=row.terminal_action,
+            outcome_reason=row.outcome_reason,
+            response=row.response,
+            error=row.error,
+        )
+
+    async def _worker(self) -> None:
+        while True:
+            run_id = await self.queue.get()
+            try:
+                await self._execute(run_id)
+            finally:
+                self.queue.task_done()
+
+    async def _execute(self, run_id: UUID) -> None:
+        async with self.store.sessions.begin() as session:
+            row = await session.scalar(select(Run).where(Run.run_id == run_id).with_for_update())
+            if row is None or row.status != RunStatus.QUEUED:
+                return
+            row.status = RunStatus.PROCESSING
+            context = RunContext.model_validate(row.context)
+        try:
+            engine = self.engines[context.engine]
+            method = engine.resume if context.interactions else engine.start
+            async with asyncio.timeout(context.profile.processing_timeout_seconds):
+                result = await method(context)
+            self._validate_result(context, result)
+        except Exception as exc:
+            result = EngineResult(
+                run_id=run_id,
+                status=RunStatus.FAILED,
+                outcome_reason="execution_error",
+                error=ErrorInfo(
+                    code=type(exc).__name__,
+                    message="Engine execution failed",
+                    stage="run_manager",
+                ),
+            )
+        async with self.store.sessions.begin() as session:
+            row = await session.scalar(select(Run).where(Run.run_id == run_id).with_for_update())
+            if row is None or row.status != RunStatus.PROCESSING:
+                return
+            row.status = result.status
+            row.outcome_reason = result.outcome_reason
+            row.response = result.response.model_dump(mode="json") if result.response else None
+            row.error = result.error.model_dump(mode="json") if result.error else None
+            if result.action is not None and row.initial_action is None:
+                row.initial_action = result.action
+            if result.status == RunStatus.COMPLETED:
+                row.terminal_action = result.action
+            if result.status in (RunStatus.COMPLETED, RunStatus.FAILED):
+                row.completed_at = datetime.now(UTC)
+            if result.response:
+                msg = MessageRecord(
+                    message_id=uuid4(),
+                    run_id=run_id,
+                    role="assistant",
+                    content=result.response.message,
+                    action=result.action,
+                    created_at=datetime.now(UTC),
+                )
+                session.add(
+                    Message(
+                        message_id=msg.message_id, run_id=run_id, data=msg.model_dump(mode="json")
+                    )
+                )
+
+    @staticmethod
+    def _validate_result(context: RunContext, result: EngineResult) -> None:
+        if result.run_id != context.run_id:
+            raise ValueError("engine returned a different run ID")
+        if result.status == RunStatus.WAITING:
+            if result.action != Action.CLARIFY or result.response is None:
+                raise ValueError("waiting requires a clarification")
+            if len(context.interactions) >= context.profile.max_clarification_turns:
+                raise ValueError("clarification limit exceeded")
+        elif result.status == RunStatus.COMPLETED:
+            if result.action not in (Action.ANSWER, Action.REFUSE) or result.response is None:
+                raise ValueError("completed requires an answer or refusal")
+        elif result.status == RunStatus.FAILED:
+            if not result.outcome_reason or result.error is None or result.action is not None:
+                raise ValueError("failed requires a reason and error without an action")
+        else:
+            raise ValueError("engine returned a nonterminal execution status")
