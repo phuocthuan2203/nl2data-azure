@@ -8,6 +8,8 @@ ChatGPT điều phối; owner chuyển assignment và báo cáo giữa coordinat
 
 Coordinator giao assignment với metadata dưới đây, phạm vi, dependencies và tiêu chí dừng. Khi cấp assignment thực tế, lưu bản hợp đồng tại `.agent/assignment.md` trong worktree tương ứng; `.agent/checkpoint.md` lưu trạng thái tiếp tục và cả hai đều không được Git theo dõi. Không tạo assignment giả để khởi tạo quy trình. Không lưu secrets, credentials, tài sản evaluator riêng hoặc toàn bộ hội thoại tại đây.
 
+Trước khi tạo worktree, kiểm tra và tái sử dụng worktree phù hợp; chỉ giữ khi còn cần hoạt động. Commit và kiểm chứng trước bàn giao, bảo toàn bằng chứng assignment duy nhất, rồi xóa worktree đã hoàn thành sau tích hợp bằng Git thông thường. Giữ branch và commit; không dùng force hoặc loại bỏ dữ liệu duy nhất. Dọn tài nguyên tạm thuộc assignment và báo trạng thái cleanup khi hoàn thành.
+
 Mỗi session mới hoặc tiếp tục đọc assignment, checkpoint mới nhất nếu có, kiểm branch, Git status, revision và bằng chứng liên quan. Đối chiếu sai lệch với trạng thái thực tế, ghi nhận sai lệch và chọn hành động tiếp theo đủ điều kiện. Cập nhật checkpoint khi item hoàn thành hoặc tiến triển đáng kể, commit quan trọng được xác minh, blocker xuất hiện/được giải quyết, quyết định quan trọng được đưa ra, hoặc chủ động dừng session; không cập nhật sau mỗi thao tác nhỏ.
 
 Assignment dài hạn phải có scope, tiêu chí acceptance, bằng chứng, điều kiện dừng và hành động tiếp theo rõ ràng. Goal-oriented session chỉ dùng sau khi kiểm chứng năng lực CLI tại P4.3/P4.6; chưa giả định `/goal`, compaction, unattended execution hay tự phục hồi hoạt động. Chọn model, reasoning effort và skill phù hợp, chú ý quota và giới hạn chi phí.

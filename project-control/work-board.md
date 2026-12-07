@@ -13,6 +13,12 @@ Chỉ phiên điều phối hoặc tích hợp được chỉ định cập nh�
 
 ## Triển khai P5
 
+### UAT-INTEGRATION-01
+
+Owner UAT yêu cầu accounting knowledge dùng chung, lựa chọn context bảo toàn dependency, validation ngữ nghĩa có evidence và usage/duration đầy đủ hơn. Ba thay đổi đã tích hợp tại `3454f04`, `bc54aa1` và `fb1103e`; quyết định DEC-01–03 nằm trong [thiết kế](../docs/00-project-design.md) và [contract](../docs/01-shared-contracts.md). Kiểm chứng tích hợp synthetic và các giới hạn được ghi tại [báo cáo](../plans/reports/integration-261207-2038-uat-integration.md).
+
+Chưa chuyển ứng dụng owner sang revision mới hoặc chạy lại live; cần owner thực hiện và xác minh cả hai engine. Evaluator vẫn cần isolation E6, xác thực contract synthetic và readiness độc lập trước development evaluation; WP-09.3–09.5 chưa hoàn thành. Không suy ra accuracy từ fixture.
+
 Ready cho phép bắt đầu phần độc lập, không khẳng định live integration đã sẵn sàng. Chưa xác minh E1–E7; evaluator chỉ được dùng tài sản riêng sau E6. Wave 1 đã tích hợp vào `develop`; Verified ghi nhận kiểm thử local, chưa thay thế acceptance tích hợp hoặc live.
 
 | Work Item | Trạng thái | Worker | Branch / workspace | Bằng chứng | Blocker hoặc kiểm chứng còn lại |
