@@ -4,6 +4,7 @@ import json
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from app.contracts.models import MessageRecord, ResultRecord, RunRecord, TraceSpan, Usage
@@ -103,14 +104,18 @@ class Store:
 
     async def save_usage(self, record: Usage) -> None:
         async with self.sessions.begin() as session:
-            session.add(
-                UsageRow(
-                    invocation_id=record.invocation_id,
-                    run_id=record.run_id,
-                    span_id=record.span_id,
-                    data=record.model_dump(mode="json"),
-                )
+            data = record.model_dump(mode="json")
+            inserted = await session.scalar(
+                insert(UsageRow)
+                .values(invocation_id=record.invocation_id, run_id=record.run_id,
+                        span_id=record.span_id, data=data)
+                .on_conflict_do_nothing(index_elements=[UsageRow.invocation_id])
+                .returning(UsageRow.invocation_id)
             )
+            if inserted is None:
+                existing = await session.get(UsageRow, record.invocation_id)
+                if existing is None or existing.data != data:
+                    raise ValueError("invocation identity cannot be reused for different usage")
 
     async def save_engine_state(self, run_id: UUID, state: dict) -> None:
         """Persist a JSON state snapshot for a currently executing engine."""
