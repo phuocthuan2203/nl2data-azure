@@ -1,8 +1,11 @@
 """Single-process local runtime with explicitly selected knowledge mode."""
 
 import os
+import importlib
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from hashlib import sha256
+from importlib.metadata import version
 from pathlib import Path
 
 import tiktoken
@@ -13,15 +16,16 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.api.routes import api_router
 from app.application.run_manager import RunManager
-from app.contracts.models import ExecutionProfile, RetrievalResult
+from app.contracts.models import ExecutionProfile, RetrievalResult, RuntimeConfiguration
 from app.engines.baseline.engine import BaselineEngine
 from app.engines.proposed import ProposedEngine
 from app.integrations.llm import AzureModels, azure_client
-from app.integrations.search.adapter import EvidenceSearchRetriever
+from app.integrations.gremlin.adapter import CosmosTraversal, DriverTransport
+from app.integrations.search.adapter import API_VERSION, EvidenceSearchRetriever, SearchConfig
 from app.integrations.search.transport import AzureRestTransport
 from app.integrations.sql.executor import ExecutorConfig, PostgresSqlExecutor
 from app.knowledge.graph.projection import project
-from app.knowledge.graph.retrieval import EvidenceGraphRetriever, GraphRetriever
+from app.knowledge.graph.retrieval import EvidenceGraphRetriever, GraphRetriever, RetrievalConfig
 from app.knowledge.graph.store import MemoryGraph
 from app.persistence.store import Store
 from app.web.routes import web_router
@@ -34,15 +38,35 @@ class SchemaOnlyRetriever:
         return RetrievalResult(items=(), limits_reached=("schema_only",))
 
 
+def source_fingerprint():
+    paths = sorted([*Path("app").rglob("*.py"), *Path("app/web/templates").rglob("*.html"),
+                    *Path("prompts").rglob("*.txt"), *Path("migrations").rglob("*.py"),
+                    Path("pyproject.toml"), Path("uv.lock")])
+    digest = sha256()
+    for path in paths:
+        digest.update(str(path).encode() + b"\0" + sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 def create_app():
     mode = os.environ.get("NL2DATA_SEARCH_MODE", "hybrid")
     if mode not in ("hybrid", "schema-only"):
         raise ValueError("NL2DATA_SEARCH_MODE must be hybrid or schema-only")
     graph_mode = os.environ.get("NL2DATA_GRAPH_MODE", "disabled")
-    if graph_mode not in ("disabled", "fixture"):
-        raise ValueError("NL2DATA_GRAPH_MODE must be disabled or fixture")
-    if graph_mode == "fixture" and mode != "hybrid":
-        raise ValueError("Graph fixture mode requires hybrid Search")
+    if graph_mode not in ("disabled", "fixture", "cosmos"):
+        raise ValueError("NL2DATA_GRAPH_MODE must be disabled, fixture or cosmos")
+    if graph_mode != "disabled" and mode != "hybrid":
+        raise ValueError("Graph mode requires hybrid Search")
+    graph_client = None
+    factory = None
+    if graph_mode == "cosmos":
+        factory_path = os.environ.get("NL2DATA_GREMLIN_CLIENT_FACTORY", "")
+        module, separator, name = factory_path.partition(":")
+        if not separator or not all(part.isidentifier() for part in module.split(".")) or not name.isidentifier():
+            raise ValueError("NL2DATA_GREMLIN_CLIENT_FACTORY must be module:function")
+        factory = getattr(importlib.import_module(module), name)
+        if not callable(factory):
+            raise ValueError("Gremlin client factory must be callable")
     db = create_async_engine(os.environ["NL2DATA_APP_DATABASE_URL"])
     store = Store(db)
     credential = AzureCliCredential()
@@ -55,43 +79,63 @@ def create_app():
             lambda: sync_credential.get_token("https://search.azure.com/.default").token,
         )
     encoding = tiktoken.encoding_for_model("gpt-4.1-mini")
+    search_config = SearchConfig()
+    graph_config = RetrievalConfig()
+    source_version = source_fingerprint()
 
     def models(recorder, parent_span_id=None):
-        return AzureModels(client, recorder, max_attempts=1, parent_span_id=parent_span_id)
+        return AzureModels(client, recorder, max_attempts=1, timeout=30,
+                           implementation_version=source_version, parent_span_id=parent_span_id)
 
     def retrieval(recorder):
         if mode == "schema-only":
             return SchemaOnlyRetriever()
         return EvidenceSearchRetriever(transport, lambda span: models(recorder, span), recorder,
-                                       lambda value: len(encoding.encode(value)))
+                                       lambda value: len(encoding.encode(value)), search_config)
 
     schema = Path("data/financial/schema/schema.sql").read_text(encoding="utf-8")
-    executor = PostgresSqlExecutor(ExecutorConfig(target="financial", conninfo=os.environ["NL2DATA_FINANCIAL_CONNINFO"]))
+    executor_config = ExecutorConfig(target="financial", conninfo=os.environ["NL2DATA_FINANCIAL_CONNINFO"])
+    executor = PostgresSqlExecutor(executor_config)
     baseline = BaselineEngine(store=store, model_factory=models, retriever_factory=retrieval,
                               executor=executor, schema_by_target={"financial": schema})
     engines = {"baseline": baseline}
+    graph = None
     profile_name = "interactive"
     prompt_version = baseline.prompt.version
-    if graph_mode == "fixture":
-        graph = MemoryGraph(project())
+    if graph_mode != "disabled":
+        if graph_mode == "fixture":
+            graph = MemoryGraph(project())
 
         def graph_retrieval(recorder):
             retriever = GraphRetriever(retrieval(recorder), graph,
-                                       lambda value: len(encoding.encode(value)))
+                                       lambda value: len(encoding.encode(value)), graph_config)
             return EvidenceGraphRetriever(retriever, recorder)
 
         engines["proposed"] = ProposedEngine(store=store, model_factory=models,
             retriever_factory=graph_retrieval, executor=executor,
             schema_by_target={"financial": schema})
-        profile_name = "local-graph-fixture"
+        profile_name = "local-graph-fixture" if graph_mode == "fixture" else "owner-live"
         prompt_versions = [baseline.prompt.version]
         for name in ("interpreter", "planner", "validator"):
             prompt_versions.append(sha256(Path(f"prompts/proposed/{name}.txt").read_bytes()).hexdigest())
         prompt_version = sha256("\n".join(prompt_versions).encode()).hexdigest()
+    runtime = RuntimeConfiguration(source_sha256=source_version,
+        schema_sha256=sha256(schema.encode()).hexdigest(), search_mode=mode, graph_mode=graph_mode,
+        gremlin_client_version=version("gremlinpython") if graph_mode == "cosmos" else None,
+        gremlin_factory=factory_path if graph_mode == "cosmos" else None,
+        search_index=os.environ["AZURE_SEARCH_INDEX"] if mode == "hybrid" else None,
+        search_api_version=API_VERSION if mode == "hybrid" else None,
+        chat_deployment="gpt-4.1-mini", embedding_deployment="text-embedding-3-small" if mode == "hybrid" else None,
+        model_max_attempts=1, model_timeout_seconds=30,
+        search=asdict(search_config) if mode == "hybrid" else {},
+        graph=asdict(graph_config) if graph_mode != "disabled" else {},
+        sql={"max_rows": executor_config.max_rows, "max_bytes": executor_config.max_bytes,
+             "max_timeout_seconds": executor_config.max_timeout_seconds},
+        retrieval={"baseline_max_items": 10, "proposed_max_items": 20, "token_budget": 4000})
     profile = ExecutionProfile(name=profile_name, version="1", model="gpt-4.1-mini",
-        max_clarification_turns=3, max_correction_attempts=2 if graph_mode == "fixture" else 0, sql_timeout_seconds=20,
+        max_clarification_turns=3, max_correction_attempts=2 if graph_mode != "disabled" else 0, sql_timeout_seconds=20,
         processing_timeout_seconds=60, knowledge_version="i1-financial-v1",
-        data_version="bird_minidev_financial", prompt_version=prompt_version)
+        data_version="bird_minidev_financial", prompt_version=prompt_version, runtime=runtime)
     manager = RunManager(store, engines, {profile_name: profile})
 
     async def local_owner():
@@ -99,7 +143,13 @@ def create_app():
 
     @asynccontextmanager
     async def lifespan(app):
+        nonlocal graph, graph_client
         try:
+            if graph_mode == "cosmos":
+                graph_client = factory()
+                if not callable(getattr(graph_client, "submit", None)) or not callable(getattr(graph_client, "close", None)):
+                    raise ValueError("Gremlin factory must return a client with submit and close")
+                graph = CosmosTraversal(DriverTransport(graph_client), "financial", "i1-financial-v1")
             await manager.open()
             yield
         finally:
@@ -109,6 +159,8 @@ def create_app():
             await credential.close()
             if sync_credential:
                 sync_credential.close()
+            if graph_client and callable(getattr(graph_client, "close", None)):
+                graph_client.close()
 
     app = FastAPI(lifespan=lifespan)
     app.include_router(api_router(manager, local_owner))

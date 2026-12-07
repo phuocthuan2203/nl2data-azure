@@ -157,3 +157,19 @@ def test_search_and_gremlin_adapters_execute_retrieval_together():
         assert search_transport.bodies[0]["vectorQueries"][0]["vector"] == [0.1, 0.2, 0.3]
         assert any(len(path["path"]) == 2 and path["path"][-1]["target"].endswith(":K002") for path in result.paths)
     asyncio.run(check())
+
+
+def test_installed_driver_and_graphson_v2_compatibility():
+    from importlib.metadata import version
+    from gremlin_python.driver.client import Client
+    from gremlin_python.driver.request import RequestMessage
+    from gremlin_python.driver.serializer import GraphSONSerializersV2d0
+    from uuid import uuid4
+
+    assert version("gremlinpython") == "3.8.2"
+    serializer = GraphSONSerializersV2d0()
+    assert callable(serializer.serialize_message) and callable(Client.submit)
+    wire = serializer.serialize_message(str(uuid4()), RequestMessage("", "eval", {
+        "gremlin": GET_VERTEX, "bindings": {"p": "financial:v1", "id": "financial:v1:K1"}}))
+    assert wire.startswith(b"!application/vnd.gremlin-v2.0+json")
+    assert b"bindings" in wire and b"financial:v1:K1" in wire and b"g.V([p, id])" in wire

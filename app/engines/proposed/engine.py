@@ -2,7 +2,7 @@
 
 import json
 
-from app.contracts.models import Action, EngineResult, ErrorInfo, ResponseContent, RunStatus
+from app.contracts.models import Action, EngineResult, ErrorInfo, ExecutionProfile, ResponseContent, RunStatus
 from app.observability.recorder import EvidenceRecorder
 from app.response import compose_result
 
@@ -31,7 +31,7 @@ class ProposedEngine:
         state = json.loads(context.engine_state_json)
         if (state.get("version") != 1 or state.get("target") != context.target
                 or state.get("owner_id") != context.owner_id
-                or state.get("profile") != context.profile.model_dump(mode="json")):
+                or ExecutionProfile.model_validate(state.get("profile")) != context.profile):
             raise ValueError("Invalid Proposed continuation state")
         board = ExecutionBoard.model_validate(state["board"])
         if (board.run_id != context.run_id or board.original_question != context.original_question
