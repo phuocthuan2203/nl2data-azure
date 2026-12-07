@@ -1,0 +1,33 @@
+# Projection và Azure AI Search
+
+Projection `app.knowledge.documents.projection.project()` kiểm hash các file release và physical schema theo manifest, rồi tạo 79 tài liệu theo K-ID. Mỗi tài liệu chứa phát biểu, grounding, điều kiện, quyền sử dụng và nội dung prerequisite trực tiếp cùng vai trò; provenance được giữ riêng. Đây là projection tĩnh, không duyệt graph khi truy xuất. Các bản ghi exclusions và dispositions không trở thành facts; structural schema đầy đủ được cấp riêng cho engine từ catalog. Target của shared contract là `financial`, còn dataset ID trong manifest là `bird_minidev_financial`.
+
+`AzureSearchRetriever` thực hiện `Retriever` với transport và `Embedder` được cấp từ bên ngoài. Cần tạo instance theo run vì `RetrievalRequest` chưa có `run_id`; caller cấp bộ đếm token phù hợp với model. Mặc định dùng hybrid native RRF, 50 vector candidates, model `text-embedding-3-small` và 1536 chiều; `max_items` và `token_budget` đến từ request. Có thể chọn `lexical` hoặc `vector` qua cấu hình. Adapter trả nội dung, rank, score, provenance và dependency ID; không tự tạo graph hoặc cung cấp structural schema. Phải ghi usage từ WP-02 tại adapter embedding; không coi điểm RRF của các query khác nhau là cùng một thang.
+
+`AzureRestTransport` nhận callable cấp bearer token, không tự lấy key hay cấu hình xác thực. Production cần kết nối WP-02, credential provider được owner cho phép, recorder usage/evidence và bộ đếm token thật. Cấu hình model phải khớp giữa lập chỉ mục và truy vấn; trường `embedding_model` cho phép lọc và phát hiện sai lệch, nhưng nhãn không chứng minh nguồn gốc vector.
+
+## Chuẩn bị cục bộ
+
+Các lệnh sau không kết nối Azure và không sửa index:
+
+```bash
+uv run python -m app.integrations.search.tool schema INDEX_NAME > /tmp/search-schema.json
+uv run python -m app.integrations.search.tool documents > /tmp/knowledge-documents.json
+uv run python -m app.integrations.search.tool upload /tmp/knowledge-vectors.json > /tmp/search-upload.json
+```
+
+`knowledge-vectors.json` là object ánh xạ K-ID sang vector 1536 số, được tạo bằng cùng model từ WP-02. `embed_documents` dùng `Embedder` contract để tạo mapping và trả usage, nhưng WP-02 chưa tích hợp. `upload` kiểm tra đúng tập ID, chiều và giá trị hữu hạn. Payload gồm tài liệu và embedding nên chỉ lưu ở vị trí phù hợp với quyền truy cập.
+
+## Sau khi được owner cho phép
+
+Owner cần cấp quyền data-plane phù hợp cho identity và cho phép tạo index/ingest trước khi chạy. Không dùng các lệnh này trong assignment hiện tại. Với Azure CLI đã đăng nhập bằng identity được phép, thay các placeholder và kiểm tra tên index, endpoint, model, chi phí và giới hạn dịch vụ trước khi thực hiện:
+
+```bash
+az rest --method post --resource https://search.azure.com --url "https://SERVICE.search.windows.net/indexes?api-version=2025-09-01" --body @/tmp/search-schema.json
+az rest --method post --resource https://search.azure.com --url "https://SERVICE.search.windows.net/indexes('INDEX_NAME')/docs/search.index?api-version=2025-09-01" --body @/tmp/search-upload.json > /tmp/search-upload-response.json
+uv run python -m app.integrations.search.tool verify-upload /tmp/search-upload-response.json
+az rest --method post --resource https://search.azure.com --url "https://SERVICE.search.windows.net/indexes('INDEX_NAME')/docs/search.post.search?api-version=2025-09-01" --body '{"search":"*","top":1000,"select":"id,target,knowledge_version,embedding_model,content,classification,dependency_ids,provenance"}' > /tmp/search-readback.json
+uv run python -m app.integrations.search.tool verify-readback /tmp/search-readback.json
+```
+
+Readback kiểm tra chính xác 79 ID, metadata và nội dung, đồng thời từ chối response phân trang chưa thu thập đủ. Công cụ kiểm tra phản hồi ingestion theo từng ID, kể cả lỗi một phần. Cần kiểm chứng live hybrid query riêng và đối chiếu model/vector; readback không chứng minh chất lượng retrieval hay nguồn gốc embedding. Index có dữ liệu khác target/release cần được xử lý riêng trước khi dùng lệnh readback toàn index ở trên.
