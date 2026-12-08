@@ -3,7 +3,6 @@
 import argparse
 import os
 import resource
-import sys
 from pathlib import Path
 
 PREFIXES = ('NL2DATA_', 'AZURE_', 'COSMOS_', 'PG')
@@ -89,7 +88,7 @@ def main():
                LANG=runtime.get('LANG', 'C.UTF-8'), PYTHONDONTWRITEBYTECODE='1')
     argv.extend(('--chdir', '/app', '--', '/venv/bin/python', '-m', 'uvicorn',
                  'app.main:create_app', '--factory', '--host', '127.0.0.1', '--port', '18710'))
-    if not sys.stdin.isatty():
+    if not all(os.isatty(fd) for fd in (0, 1, 2)):
         raise SystemExit('An owner-operated terminal is required')
     input('Runtime configuration captured in memory. Stop the existing application, then press Enter: ')
     if pid_dir.exists():

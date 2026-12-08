@@ -16,6 +16,7 @@ Sau khi T0 công bố revision, owner đặt `FINAL_REV` và `ROLLBACK_REV` là 
 ```bash
 cd ~/development/nl2data-azure
 umask 077
+APP_VENV="$PWD/.venv"
 : "${FINAL_REV:?cần SHA cuối}" "${ROLLBACK_REV:?cần SHA runtime cũ}"
 FINAL_DIR=$(mktemp -d /tmp/nl2data-final.XXXXXXXX)
 ROLLBACK_DIR=$(mktemp -d /tmp/nl2data-rollback.XXXXXXXX)
@@ -25,7 +26,7 @@ cmp uv.lock "$FINAL_DIR/uv.lock"
 cmp uv.lock "$ROLLBACK_DIR/uv.lock"
 ```
 
-Trong mỗi archive dùng `uv run --locked python -c 'from app.main import source_fingerprint; print(source_fingerprint())'` và so sánh với giá trị đã ghi. Không dùng archive cũ chỉ vì tên thư mục giống revision đang chạy. Không thay đổi biến index giữa final và rollback nếu deployment hiện tại dùng cùng index. Giữ hai thư mục đến khi owner kết thúc rollback window.
+Trong mỗi archive, chạy Python của virtualenv hiện tại để tính fingerprint mà không tạo virtualenv mới hoặc tải package: `(cd "$FINAL_DIR" && "$APP_VENV/bin/python" -c 'from app.main import source_fingerprint; print(source_fingerprint())')`. Thay `FINAL_DIR` bằng `ROLLBACK_DIR` cho archive rollback và so sánh với giá trị đã ghi. Không dùng archive cũ chỉ vì tên thư mục giống revision đang chạy. Không thay đổi biến index giữa final và rollback nếu deployment hiện tại dùng cùng index. Giữ hai thư mục đến khi owner kết thúc rollback window.
 
 ## Chuyển process và rollback
 
@@ -37,7 +38,7 @@ Trong terminal owner, đặt `APP_PID` là PID uvicorn hiện tại; `APP_AZURE_
 cd ~/development/nl2data-azure
 : "${APP_PID:?cần PID uvicorn}" "${APP_AZURE_CONFIG:?cần Azure config}" "${APP_PGPASS:?cần PostgreSQL password file}"
 .venv/bin/python scripts/final_app_launcher.py --runtime-pid "$APP_PID" \
-  --source "$FINAL_DIR" --venv "$PWD/.venv" \
+  --source "$FINAL_DIR" --venv "$APP_VENV" \
   --azure-config "$APP_AZURE_CONFIG" --pgpass "$APP_PGPASS"
 ```
 
