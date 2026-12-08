@@ -35,6 +35,9 @@ def _correctable(outcome):
 _OUTPUT_TYPE = re.compile(
     r"output column ([a-z_][a-z_0-9]*) must be of type "
     r"(date|timestamp|timestamptz|text|boolean|integer|bigint|numeric)", re.IGNORECASE)
+_ONLY_OUTPUT_TYPE = re.compile(
+    r"the output column must be of type "
+    r"(date|timestamp|timestamptz|text|boolean|integer|bigint|numeric)", re.IGNORECASE)
 _TYPE_ALIASES = {"bool": "boolean", "int4": "integer", "int8": "bigint", "decimal": "numeric",
                  "timestamp without time zone": "timestamp", "timestamp with time zone": "timestamptz"}
 _KNOWN_TYPES = {"date", "timestamp", "timestamptz", "text", "boolean", "integer", "bigint", "numeric"}
@@ -42,12 +45,20 @@ _KNOWN_TYPES = {"date", "timestamp", "timestamptz", "text", "boolean", "integer"
 
 def _output_type_conflicts(question, interactions, result):
     requirements = {}
+    anonymous = set()
     for text in (question, *(i.reply for i in interactions if i.reply)):
         for clause in re.split(r"[.;!?\n]", text):
             match = _OUTPUT_TYPE.fullmatch(clause.strip())
             if match:
                 name, expected = (part.casefold() for part in match.groups())
                 requirements.setdefault(name, set()).add(expected)
+            match = _ONLY_OUTPUT_TYPE.fullmatch(clause.strip())
+            if match:
+                anonymous.add(match.group(1).casefold())
+    if len(result.columns) == 1 and anonymous:
+        name = result.columns[0].name
+        possible_named = requirements.get(name.casefold(), set())
+        requirements.setdefault(name, set()).update(anonymous | possible_named)
     conflicts = []
     for name, expected_types in requirements.items():
         columns = [c for c in result.columns if c.name == name]

@@ -134,6 +134,59 @@ def test_clarification_and_conflicting_or_duplicate_contracts():
     assert not _output_type_conflicts("Output column day must be of type date.", (), duplicate)
 
 
+@pytest.mark.parametrize("actual,expected", [("date", []), ("timestamptz", [("period", "date", "timestamptz")]),
+                                           ("oid:99999", [])])
+def test_anonymous_type_contract_with_one_output_column(actual, expected):
+    assert _output_type_conflicts("The output column must be of type date.", (),
+                                  typed_result("period", actual)) == expected
+
+
+def test_anonymous_type_contract_does_not_guess_between_columns_or_conflicting_requests():
+    columns = (Column(name="period", database_type="timestamptz"),
+               Column(name="total", database_type="numeric"))
+    multiple = QueryResult(columns=columns, rows=(), row_count=0, is_complete=True)
+    assert not _output_type_conflicts("The output column must be of type date.", (), multiple)
+    reply = Interaction(clarification="Which output type?", reply="The output column must be of type timestamp.")
+    assert not _output_type_conflicts("The output column must be of type date.", (reply,),
+                                      typed_result("period", "timestamptz"))
+    assert not _output_type_conflicts("Do not require the output column must be of type date.", (),
+                                      typed_result("period", "timestamptz"))
+    assert not _output_type_conflicts(
+        "Output column period must be of type timestamp. The output column must be of type date.", (),
+        typed_result("PERIOD", "timestamptz"))
+
+
+def test_anonymous_type_conflict_reaches_correction():
+    class TypedExecutor:
+        async def execute(self, request):
+            kind = "timestamptz" if request.sql == "SELECT 1" else "date"
+            return SqlOutcome(status=ExecutionStatus.SUCCESS, result=typed_result("period", kind))
+
+    accepted = assessment().model_copy(update={"requirements": (
+        assessment().requirements[0], SemanticRequirement(requirement="Output column period must be of type date",
+                                                           status="SUPPORTED", evidence="date metadata"))})
+    board, planner, _, _, _ = run(["SELECT 1", "SELECT 2"], [assessment(), accepted],
+        question="The output column must be of type date.", executor=TypedExecutor())
+    assert board.stage == "validated" and board.corrections_used == 1
+    assert "period" in planner.requests[1]["feedback"]["evidence"]
+    assert "timestamptz" in planner.requests[1]["feedback"]["evidence"]
+
+
+@pytest.mark.parametrize("columns", [
+    (("month", "timestamptz"), ("amount", "numeric")),
+    (("amount", "numeric"), ("month", "timestamptz")),
+    (("month", "date"), ("amount", "numeric")),
+    (("month", "date"), ("updated_at", "timestamptz"), ("amount", "numeric")),
+])
+def test_natural_language_date_bucket_cannot_be_bound_to_an_output_column(columns):
+    # The engineering probe supplies no alias or output position; metadata cannot identify its date bucket.
+    question = ("For January through March 1998, show the sum of outgoing transaction amounts by month. "
+                "Use the first day of each month as a date, ordered ascending.")
+    result = QueryResult(columns=tuple(Column(name=name, database_type=kind) for name, kind in columns),
+                         rows=(), row_count=0, is_complete=True)
+    assert _output_type_conflicts(question, (), result) == []
+
+
 @pytest.mark.parametrize("status", ["UNMET", "CONTRADICTED", "MISSING_EVIDENCE"])
 def test_accept_rejects_unmet_or_contradicted_material_requirements(status):
     with pytest.raises(ValidationError):
