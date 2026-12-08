@@ -30,9 +30,15 @@ PROBES = (
 
 # Synthetic engineering probes for the final changes, independent of the
 # evaluator's Development cases. Keep the historical Round 2 suite unchanged.
-FINAL_PROBES = tuple(p for p in PROBES if p[0] in {
-    'control-count', 'date-type', 'ambiguous-district',
-}) + (
+FINAL_PROBES = (
+    PROBES[0],
+    ('date-type', PROBES[6][1],
+     "SELECT date_trunc('month',date)::date, sum(amount) FROM trans "
+     "WHERE (type='VYDAJ' OR (type='VYBER' AND operation='VYBER')) "
+     "AND date >= DATE '1998-01-01' AND date < DATE '1998-04-01' "
+     'GROUP BY 1 ORDER BY 1', 'date'),
+    PROBES[7],
+) + (
     ('peer-average',
      'For the first five loans by ID whose account district is known and has at least one other loan, '
      'show loan ID and the average amount of the other loans in that district. Order by loan ID.',

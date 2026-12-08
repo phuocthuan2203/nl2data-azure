@@ -41,6 +41,10 @@ T3 đã được dispatch độc lập. T0 không sửa file T3; không thay ki�
 
 T1, T2 và T4 độc lập với T3 ở phạm vi file nêu trên. T2 bàn giao interface/context hiện có và bằng chứng cho T3; không đồng thời sửa orchestrator hoặc shared contract. T0 tích hợp tuần tự theo dependencies thực tế, sau đó chạy test thay đổi, `tests/knowledge/test_graph_retrieval.py`, `tests/baseline/`, `tests/proposed/`, `tests/test_foundation_recovery.py`, integration tương ứng và Ruff. Không chạy destructive PostgreSQL tests trên Application DB. Khi owner cấp quyền inference và runtime sẵn sàng, chạy đúng các probe synthetic có đối chứng cho thay đổi; sau đó evaluator độc lập chạy một Round 3 đủ 30 case mỗi engine theo profile hiện tại. Freeze ngày 08/12 và Formal ngày 09/12 vẫn phụ thuộc cổng readiness và quyết định owner.
 
+## Đính chính oracle probe date-type
+
+Oracle engineering Round 2 chỉ lọc VYDAJ, bỏ ngoại lệ VYBER/VYBER được ghi tại K002 và K012. Vì vậy kết luận rows không khớp oracle lịch sử không đủ chứng minh SQL engine sai; nhận định độc lập về Proposed trả `timestamptz` khi yêu cầu `date` vẫn đúng. Suite final đã sửa oracle theo snapshot, không thay bằng chứng lịch sử. Oracle repeated-groups trả 0 rows trên snapshot, nên cần fixture synthetic có nhóm lặp từ ba dòng để phân biệt phép đếm.
+
 ## Còn thiếu từ evaluator
 
 Với tám pair, yêu cầu E0 cung cấp **per pair, không lộ câu hỏi, reply, ground-truth SQL hay oracle**: lý do CSR FAIL theo loại (không hỏi, ambiguity sai, wording không phân biệt lựa chọn, hỏi kỹ thuật/optional, reply không hợp lệ theo rubric, lỗi continuation/final), và với hai abandoned lý do reply không được gửi ở mức taxonomy. Với mỗi SSA/EX false-accept candidate, cung cấp dimension bị vi phạm (entity, population, predicate, peer exclusion, aggregation, type, ordering, delivery), stage và mức chắc chắn; không cần expected value. Với CANNOT_RESOLVE, cung cấp riêng kết quả đánh giá candidate là đúng/sai/chưa xác định nếu evaluator đã có bằng chứng; không suy ra từ empty result.

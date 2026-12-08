@@ -47,6 +47,8 @@ def test_final_probes_are_bounded_and_oracles_parse(tmp_path):
     }
     for _, _, sql, _ in module.FINAL_PROBES:
         assert len(parse_sql(sql)) == 1
+    date_oracle = next(p[2] for p in module.FINAL_PROBES if p[0] == 'date-type')
+    assert "type='VYBER' AND operation='VYBER'" in date_oracle
     output = tmp_path / 'final.json'
     result = subprocess.run([sys.executable, 'tools/round2/probe.py', '--suite', 'final',
                              '--output', str(output)], check=True, capture_output=True, text=True)
