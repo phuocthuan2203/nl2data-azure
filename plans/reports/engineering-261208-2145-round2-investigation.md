@@ -41,6 +41,10 @@ T3 đã được dispatch độc lập. T0 không sửa file T3; không thay ki�
 
 T1, T2 và T4 độc lập với T3 ở phạm vi file nêu trên. T2 bàn giao interface/context hiện có và bằng chứng cho T3; không đồng thời sửa orchestrator hoặc shared contract. T0 tích hợp tuần tự theo dependencies thực tế, sau đó chạy test thay đổi, `tests/knowledge/test_graph_retrieval.py`, `tests/baseline/`, `tests/proposed/`, `tests/test_foundation_recovery.py`, integration tương ứng và Ruff. Không chạy destructive PostgreSQL tests trên Application DB. Khi owner cấp quyền inference và runtime sẵn sàng, chạy đúng các probe synthetic có đối chứng cho thay đổi; sau đó evaluator độc lập chạy một Round 3 đủ 30 case mỗi engine theo profile hiện tại. Freeze ngày 08/12 và Formal ngày 09/12 vẫn phụ thuộc cổng readiness và quyết định owner.
 
+## Cập nhật taxonomy CSR từ E0
+
+E0 xác nhận cả ba Proposed run có reply đã qua đánh giá clarification và nhận reply tương thích, nhưng terminal answer/refusal đều FAA FAIL; hai run abandoned có clarification bị đánh giá không tương thích hoặc không phù hợp. Do đó không quy CSR FAIL của ba run có reply cho chất lượng câu hỏi. Baseline có 8/8 initial ANSWER; Proposed có hai initial ANSWER và một initial REFUSE. Taxonomy là đánh giá độc lập, không tự chứng minh nguyên nhân bên trong model.
+
 ## Đính chính oracle probe date-type
 
 Oracle engineering Round 2 chỉ lọc VYDAJ, bỏ ngoại lệ VYBER/VYBER được ghi tại K002 và K012. Vì vậy kết luận rows không khớp oracle lịch sử không đủ chứng minh SQL engine sai; nhận định độc lập về Proposed trả `timestamptz` khi yêu cầu `date` vẫn đúng. Suite final đã sửa oracle theo snapshot, không thay bằng chứng lịch sử. Oracle repeated-groups trả 0 rows trên snapshot, nên cần fixture synthetic có nhóm lặp từ ba dòng để phân biệt phép đếm.

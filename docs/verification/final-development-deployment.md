@@ -1,6 +1,6 @@
 # Triển khai revision Development cuối
 
-Trạng thái: chuẩn bị; chưa có revision cuối hay launcher confinement được E0 xác minh. Không thực hiện các lệnh gọi model, restart hoặc deployment trong bước chuẩn bị. Không dùng `nl2eval`, không tạo Linux account, không chạy hai Run Manager cùng Application DB. Đây là quy trình owner thực hiện sau khi tích hợp, regression và kiểm chứng confinement hoàn tất; không cấp thêm quyền inference.
+Trạng thái: launcher đã chuẩn bị theo yêu cầu sanitized E0; confinement của process ứng dụng thật chưa được chứng thực. Không thực hiện các lệnh gọi model, restart hoặc deployment trong bước chuẩn bị. Không dùng `nl2eval`, không tạo Linux account, không chạy hai Run Manager cùng Application DB. Đây là quy trình owner thực hiện sau khi tích hợp, regression và kiểm chứng confinement hoàn tất; không cấp thêm quyền inference.
 
 ## Cổng trước triển khai
 
@@ -11,7 +11,7 @@ Trạng thái: chuẩn bị; chưa có revision cuối hay launcher confinement 
 
 ## Chuẩn bị source và rollback
 
-Sau khi T0 công bố revision, owner đặt `FINAL_REV` và `ROLLBACK_REV` là hai full commit SHA đã xác minh. Dùng thư mục riêng, không phải worktree, với `umask 077`. Hai archive phải dùng lockfile và source tương ứng; không chạy migration, ingestion hoặc provisioning.
+Sau khi T0 công bố revision, owner đặt `FINAL_REV` và `ROLLBACK_REV` là hai full commit SHA đã xác minh. Dùng thư mục riêng, không phải worktree, với `umask 077`. Hai archive dùng lockfile và source tương ứng; không chạy migration, ingestion hoặc provisioning. Virtualenv hiện tại phải khớp lockfile của cả hai revision.
 
 ```bash
 cd ~/development/nl2data-azure
@@ -21,21 +21,29 @@ FINAL_DIR=$(mktemp -d /tmp/nl2data-final.XXXXXXXX)
 ROLLBACK_DIR=$(mktemp -d /tmp/nl2data-rollback.XXXXXXXX)
 git archive "$FINAL_REV" | tar -x -C "$FINAL_DIR"
 git archive "$ROLLBACK_REV" | tar -x -C "$ROLLBACK_DIR"
-(cd "$FINAL_DIR" && uv sync --locked)
-(cd "$ROLLBACK_DIR" && uv sync --locked)
+cmp uv.lock "$FINAL_DIR/uv.lock"
+cmp uv.lock "$ROLLBACK_DIR/uv.lock"
 ```
 
 Trong mỗi archive dùng `uv run --locked python -c 'from app.main import source_fingerprint; print(source_fingerprint())'` và so sánh với giá trị đã ghi. Không dùng archive cũ chỉ vì tên thư mục giống revision đang chạy. Không thay đổi biến index giữa final và rollback nếu deployment hiện tại dùng cùng index. Giữ hai thư mục đến khi owner kết thúc rollback window.
 
 ## Chuyển process và rollback
 
-**Chặn cho đến khi E0 cung cấp launcher được kiểm chứng.** Khi có launcher, owner dùng chính môi trường runtime hiện hành, dừng process cũ có kiểm soát, xác nhận không còn process cũ, rồi chạy từ `FINAL_DIR` qua launcher E0 để process ứng dụng thực sự chịu confinement. Lệnh ứng dụng bên trong launcher là:
+E0 đã cung cấp yêu cầu sanitized. Launcher `scripts/final_app_launcher.py` tạo mount namespace theo allowlist, PID và IPC namespace riêng; chỉ bind source archive, virtualenv, Python runtime, CA/DNS, Azure CLI/config ứng dụng và password file PostgreSQL. Nó lấy biến runtime từ process cũ vào bộ nhớ trước khi dừng, không ghi hay in credentials, đóng file descriptor không cần thiết và từ chối chạy nếu process cũ còn tồn tại. Namespace import smoke chỉ chứng minh ứng dụng có thể import; chưa chứng nhận isolation của process đang chạy. Không expose source archive, Azure config hoặc password file chứa tài sản evaluator. E0/owner kiểm từng bind và process sau launch theo handoff.
+
+Trong terminal owner, đặt `APP_PID` là PID uvicorn hiện tại; `APP_AZURE_CONFIG` là thư mục Azure CLI đang phục vụ ứng dụng; `APP_PGPASS` là password file host hiện hành. Đường dẫn là cấu hình owner, không ghi vào Git; giữ chúng cho rollback. Dùng source từ archive đã kiểm fingerprint. Chạy lệnh sau **trước khi dừng app cũ**, sau đó dừng app cũ từ terminal quản lý riêng và chỉ nhấn Enter khi nó đã thoát:
 
 ```bash
-uv run --locked uvicorn app.main:create_app --factory --host 127.0.0.1 --port 18710
+cd ~/development/nl2data-azure
+: "${APP_PID:?cần PID uvicorn}" "${APP_AZURE_CONFIG:?cần Azure config}" "${APP_PGPASS:?cần PostgreSQL password file}"
+.venv/bin/python scripts/final_app_launcher.py --runtime-pid "$APP_PID" \
+  --source "$FINAL_DIR" --venv "$PWD/.venv" \
+  --azure-config "$APP_AZURE_CONFIG" --pgpass "$APP_PGPASS"
 ```
 
-Không chạy trực tiếp lệnh này thay cho launcher. Launcher phải kế thừa credential hợp lệ mà không ghi hoặc in giá trị và phải fail closed nếu confinement không áp dụng. T0 sẽ bổ sung lệnh wrapper chính xác sau khi E0 cung cấp interface và bằng chứng. Kiểm HTTP, đối chiếu runtime fingerprint/index/profile và negative access của process cuối trước khi cho phép live probe. Nếu start hoặc xác minh thất bại, dừng process mới và chạy revision rollback từ `ROLLBACK_DIR` bằng cùng launcher và môi trường đã xác minh; kiểm fingerprint và HTTP. Không sửa dữ liệu để rollback.
+Không chạy trực tiếp Uvicorn hoặc bật process thứ hai. Kiểm process cuối và mỗi helper theo handoff E0: UID, PID/mount namespaces, mounts, file descriptors, `/proc`, sockets, network broker, các bản sao/alias và HTTP read-only; kiểm index, profile và fingerprint. Owner/E0 phải xác nhận không có unconfined cùng UID có thể làm data broker trước Formal. Nếu một kiểm tra thất bại, không chạy Formal.
+
+Nếu process mới đã chạy nhưng cần rollback, đặt `APP_PID` là PID uvicorn mới, chạy cùng lệnh trên với `--source "$ROLLBACK_DIR"` trước khi dừng process mới, sau đó xác minh process rollback và fingerprint. Nếu process mới không khởi động hoặc đã thoát thì launcher không thể khôi phục cấu hình từ `/proc`; owner phải nạp lại credential theo cơ chế hiện hành và dùng launcher tương đương đã xác minh. Không xóa archive hoặc password file, không sửa dữ liệu để rollback. Không giả định rollback hoàn tất chỉ vì HTTP đáp ứng.
 
 ## Probe live do owner chạy sau khi được phép
 

@@ -1,11 +1,14 @@
 """Offline checks for the owner-operated Round 2 probe catalog."""
 import importlib.util
+import os
 import subprocess
 import sys
 from decimal import Decimal
 from pathlib import Path
 
 from pglast import parse_sql
+import psycopg
+import pytest
 
 
 def load_probes():
@@ -54,3 +57,33 @@ def test_final_probes_are_bounded_and_oracles_parse(tmp_path):
                              '--output', str(output)], check=True, capture_output=True, text=True)
     assert '"max_initial_runs": 12' in result.stdout
     assert not output.exists()
+
+
+@pytest.mark.skipif(not os.environ.get('NL2DATA_PROBE_TEST_CONNINFO'),
+                    reason='disposable PostgreSQL required for synthetic oracle fixtures')
+def test_final_oracles_on_discriminating_synthetic_data():
+    module = load_probes()
+    oracles = {name: sql for name, _, sql, _ in module.FINAL_PROBES}
+    repeated = (
+        "WITH fixture_orders(account_id,bank_to,account_to) AS (VALUES "
+        "(10,'A',1),(10,'A',1),(10,'A',1),(10,'B',2),(10,'B',2),"
+        "(10,'C',3),(20,'D',4),(30,NULL,5)) "
+        + oracles['repeated-groups'].replace('public."order"', 'fixture_orders')
+    )
+    dates = (
+        "WITH fixture_trans(date,type,operation,amount) AS (VALUES "
+        "(DATE '1998-01-10','VYDAJ','OTHER',10),"
+        "(DATE '1998-01-11','VYBER','VYBER',5),"
+        "(DATE '1998-01-12','VYBER','OTHER',100),"
+        "(DATE '1998-02-01','PRIJEM','OTHER',100),"
+        "(DATE '1998-03-01','VYDAJ','OTHER',7)) "
+        + oracles['date-type'].replace('FROM trans ', 'FROM fixture_trans ')
+    )
+    with psycopg.connect(os.environ['NL2DATA_PROBE_TEST_CONNINFO'],
+                         options='-c default_transaction_read_only=on') as conn:
+        assert conn.execute(repeated).fetchall() == [(10, 2)]
+        result = conn.execute(dates)
+        assert result.description[0].type_code == 1082  # PostgreSQL DATE
+        assert [(str(day), amount) for day, amount in result.fetchall()] == [
+            ('1998-01-01', 15), ('1998-03-01', 7),
+        ]
