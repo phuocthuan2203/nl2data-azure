@@ -85,17 +85,17 @@ def summarize_usage(spans, usages):
         embedding_successful_items=total([u for u in embedding if u.status == "success"],
                                          "embedding_input_items"),
         input_tokens=total(usages, "input_tokens"),
-        output_tokens=total(usages, "output_tokens"),
+        output_tokens=total(chat, "output_tokens"),
         cached_tokens=total(usages, "cached_tokens"),
         known_input_tokens=sum(u.input_tokens for u in usages if u.input_tokens is not None),
-        known_output_tokens=sum(u.output_tokens for u in usages if u.output_tokens is not None),
+        known_output_tokens=sum(u.output_tokens for u in chat if u.output_tokens is not None),
         known_cached_tokens=sum(u.cached_tokens for u in usages if u.cached_tokens is not None),
         known_embedding_attempted_items=sum(u.embedding_input_items for u in embedding
                                             if u.embedding_input_items is not None),
         unknown_cost_attempts=sum(u.estimated_cost is None or u.pricing_version is None
                                   for u in usages),
         unknown_input_token_attempts=sum(u.input_tokens is None for u in usages),
-        unknown_output_token_attempts=sum(u.output_tokens is None for u in usages),
+        unknown_output_token_attempts=sum(u.output_tokens is None for u in chat) + unknown_kinds,
         unknown_cached_token_attempts=sum(u.cached_tokens is None for u in usages),
         unknown_embedding_item_attempts=sum(u.embedding_input_items is None for u in embedding),
         estimated_cost=(total(usages, "estimated_cost", any(u.pricing_version is None for u in usages))

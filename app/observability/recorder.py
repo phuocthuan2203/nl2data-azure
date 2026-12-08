@@ -42,9 +42,12 @@ class EvidenceRecorder:
         await self.save_span(span.record())
         try:
             yield span
-        except BaseException:
+        except BaseException as exc:
             span.status = "error"
-            span.error = ErrorInfo(code="operation_failed", message="Operation failed", stage=operation)
+            code = ("timeout" if isinstance(exc, TimeoutError) else
+                    "cancelled" if type(exc).__name__ == "CancelledError" else
+                    "invalid_input" if isinstance(exc, ValueError) else "operation_failed")
+            span.error = ErrorInfo(code=code, message="Operation failed", stage=operation)
             raise
         else:
             span.status = "success"
@@ -65,8 +68,11 @@ class Span:
         self.events.append(TraceEvent(name=name, occurred_at=now(), payload=payload))
 
     def record(self):
+        component = ("sql" if self.operation.startswith("sql.") else
+                     "retrieval" if "retrieval" in self.operation else
+                     "llm" if self.operation == "model.invoke" else "engine")
         return TraceSpan(span_id=self.span_id, run_id=self.recorder.run_id,
                          parent_span_id=self.parent_span_id, operation=self.operation,
-                         component="llm", status=self.status, started_at=self.started_at,
+                         component=component, status=self.status, started_at=self.started_at,
                          ended_at=self.ended_at, attributes=self.attributes,
                          events=tuple(self.events), error=self.error)

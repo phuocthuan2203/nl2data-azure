@@ -9,9 +9,11 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.application.measurement import summarize_durations, summarize_usage, transition
+from app.application.deadline import run_deadline
 from app.application.public_evidence import public_span, public_usage
 from app.contracts.models import (
     Action,
+    CandidateEvidence,
     EngineResult,
     ErrorInfo,
     EvidenceView,
@@ -248,6 +250,7 @@ class RunManager:
             raise LookupError("run not found")
         view = await self.poll(owner_id, run_id)
         selected = await self.store.get_selected_result(owner_id, run_id)
+        candidates = await self.store.get_candidate_results(owner_id, run_id)
         delivered = view.response.delivered_result_id if view.response else None
         if delivered and (selected is None or selected.result_id != delivered or not selected.is_delivered):
             raise RuntimeError("delivered result linkage is inconsistent")
@@ -265,6 +268,13 @@ class RunManager:
             selected_result_id=selected.result_id if selected else None,
             selected_sql=selected.sql if selected else None,
             delivered_result_id=delivered,
+            candidates=tuple(CandidateEvidence(
+                candidate_id=item.candidate_id, result_id=item.result_id, sql=item.sql,
+                status=item.outcome.status,
+                error=(ErrorInfo(code=item.outcome.error.code, stage=item.outcome.error.stage,
+                                 message="Operation failed") if item.outcome.error else None),
+                is_final_candidate=item.is_final_candidate, is_selected=item.is_selected,
+                is_delivered=item.is_delivered) for item in candidates),
         )
 
     async def result(self, owner_id: str, run_id: UUID) -> ResultView:
@@ -391,8 +401,13 @@ class RunManager:
         try:
             engine = self.engines[context.engine]
             method = engine.resume if context.interactions else engine.start
-            async with asyncio.timeout(context.profile.processing_timeout_seconds):
-                result = await method(context)
+            deadline = asyncio.get_running_loop().time() + context.profile.processing_timeout_seconds
+            token = run_deadline.set(deadline)
+            try:
+                async with asyncio.timeout_at(deadline):
+                    result = await method(context)
+            finally:
+                run_deadline.reset(token)
             self._validate_result(context, result)
         except Exception as exc:
             result = EngineResult(
@@ -487,7 +502,7 @@ class RunManager:
         elif result.status == RunStatus.COMPLETED:
             if result.action not in (Action.ANSWER, Action.REFUSE) or result.response is None:
                 raise ValueError("completed requires an answer or refusal")
-            if context.engine == "baseline" and result.action == Action.ANSWER and (result.result_reference is None or
+            if result.action == Action.ANSWER and (result.result_reference is None or
                     result.response.delivered_result_id != result.result_reference):
                 raise ValueError("answer requires the same delivered result reference")
         elif result.status == RunStatus.FAILED:

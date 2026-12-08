@@ -54,7 +54,7 @@ def test_usage_attempts_retries_unknowns_and_price():
     assert (summary.failed_attempts, summary.retries) == (1, 1)
     assert (summary.embedding_attempted_items, summary.embedding_successful_items) == (6, 3)
     assert summary.input_tokens is None and summary.unknown_input_token_attempts == 1
-    assert summary.output_tokens is None and summary.known_output_tokens == 3
+    assert summary.output_tokens == 3 and summary.known_output_tokens == 3
     assert summary.cached_tokens is None and summary.known_input_tokens == 19
     assert summary.estimated_cost is None and summary.pricing_versions == ("synthetic-v1",)
     old = attempts[-1].model_dump(exclude={"embedding_input_items"})

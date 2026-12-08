@@ -85,7 +85,7 @@ def create_app():
     source_version = source_fingerprint()
 
     def models(recorder, parent_span_id=None):
-        return AzureModels(client, recorder, max_attempts=1, timeout=30,
+        return AzureModels(client, recorder, max_attempts=2, timeout=30,
                            implementation_version=source_version, parent_span_id=parent_span_id)
 
     def retrieval(recorder):
@@ -128,7 +128,7 @@ def create_app():
         search_index=os.environ["AZURE_SEARCH_INDEX"] if mode == "hybrid" else None,
         search_api_version=API_VERSION if mode == "hybrid" else None,
         chat_deployment="gpt-4.1-mini", embedding_deployment="text-embedding-3-small" if mode == "hybrid" else None,
-        model_max_attempts=1, model_timeout_seconds=30,
+        model_max_attempts=2, model_timeout_seconds=30,
         search=asdict(search_config) if mode == "hybrid" else {},
         graph=asdict(graph_config) if graph_mode != "disabled" else {},
         sql={"max_rows": executor_config.max_rows, "max_bytes": executor_config.max_bytes,

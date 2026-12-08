@@ -69,7 +69,7 @@ def test_partial_retry_waiting_and_multiple_sql_attempts():
     assert "Embedding invocations: 1; attempts: 2; input items attempted: 6; successful: 3" in html
     assert "Failed attempts: 1; retries: 1" in html
     assert "Input tokens: unknown (17 recorded, partial)" in html
-    assert "Output tokens: unknown (2 recorded, partial)" in html
+    assert "Output tokens: 2" in html
     assert "Chat output tokens: 2" in html
     assert "Estimated cost: unknown" in html
     assert "Clarification waiting: 4.0 seconds" in html

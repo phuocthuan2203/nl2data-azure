@@ -204,3 +204,11 @@ class Store:
             if len(rows) > 1:
                 raise RuntimeError("multiple selected results")
             return ResultRecord.model_validate(rows[0].data) if rows else None
+
+    async def get_candidate_results(self, owner_id: str, run_id: UUID) -> list[ResultRecord]:
+        async with self.sessions() as session:
+            rows = (await session.scalars(
+                select(Result).join(Run, Run.run_id == Result.run_id).where(
+                    Run.owner_id == owner_id, Run.run_id == run_id)
+            )).all()
+            return [ResultRecord.model_validate(row.data) for row in rows]

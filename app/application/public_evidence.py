@@ -11,7 +11,7 @@ EVENT_FIELDS = {
     "sql_execution": {"candidate_id", "result_id", "status"},
     "delivery_pending": {"result_id"},
     "correction": {"candidate_id", "result_id", "attempt", "source"},
-    "attempt": {"invocation_id", "attempt", "status", "error_code"},
+    "attempt": {"invocation_id", "attempt", "status", "error_code", "finish_reason"},
     "decision": {"action"},
     "decision_validation": {"error_types", "action", "sql_present", "message_present"},
 }

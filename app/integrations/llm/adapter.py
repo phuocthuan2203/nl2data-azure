@@ -9,6 +9,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 from app.contracts.models import EmbeddingResponse, ErrorInfo, ModelResponse, Usage
+from app.application.deadline import run_deadline
 from app.observability.recorder import EvidencePersistenceError
 
 
@@ -149,13 +150,22 @@ class AzureModels:
                                       attributes=attrs) as span:
             for attempt in range(1, self.max_attempts + 1):
                 invocation_id, start = uuid4(), time.monotonic()
-                error, result, raw = None, None, None
+                error, result, raw, finish_reason = None, None, None, None
                 if self.capture_content:
                     span.event("request", {"invocation_id": str(invocation_id), "body": _redact(body)})
                 try:
-                    raw = await asyncio.wait_for(call(**body), timeout=self.timeout)
+                    deadline = run_deadline.get()
+                    timeout = self.timeout
+                    if deadline is not None:
+                        remaining = deadline - asyncio.get_running_loop().time() - 0.5
+                        if remaining <= 0:
+                            raise TimeoutError("run deadline exhausted")
+                        timeout = min(timeout, remaining / (self.max_attempts - attempt + 1))
+                    raw = await asyncio.wait_for(call(**body), timeout=timeout)
                     if attrs["kind"] == "chat":
                         choice = raw.choices[0]
+                        if choice.finish_reason in {"stop", "length", "content_filter", "tool_calls", "function_call"}:
+                            finish_reason = choice.finish_reason
                         if choice.message.refusal or choice.finish_reason != "stop":
                             raise ValueError("refused or incomplete model response")
                         result = choice.message.content
@@ -195,7 +205,8 @@ class AzureModels:
                               duration_ms=elapsed, error=error)
                 await self.recorder.save_usage(usage)
                 span.event("attempt", {"invocation_id": str(invocation_id), "attempt": attempt,
-                                       "status": usage.status, "error_code": error.code if error else None})
+                                       "status": usage.status, "error_code": error.code if error else None,
+                                       "finish_reason": finish_reason})
                 if raw is not None and self.capture_content:
                     span.event("response", {"invocation_id": str(invocation_id),
                                             "body": _redact(raw.model_dump(mode="json"))})

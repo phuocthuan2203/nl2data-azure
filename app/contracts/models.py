@@ -350,6 +350,18 @@ class EvidenceView(Contract):
     selected_result_id: UUID | None = None
     selected_sql: str | None = None
     delivered_result_id: UUID | None = None
+    candidates: tuple["CandidateEvidence", ...] = ()
+
+
+class CandidateEvidence(Contract):
+    candidate_id: UUID
+    result_id: UUID
+    sql: str
+    status: ExecutionStatus
+    error: ErrorInfo | None = None
+    is_final_candidate: bool
+    is_selected: bool
+    is_delivered: bool
 
 
 class ResultView(Contract):
