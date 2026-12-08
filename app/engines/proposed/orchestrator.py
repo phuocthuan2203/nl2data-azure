@@ -12,7 +12,7 @@ from app.contracts.models import ExecutionStatus, ResultRecord, RetrievalRequest
 from app.knowledge.context import default_count_tokens, knowledge_payload, knowledge_tokens
 
 from .models import (
-    Candidate, CorrectionFeedback, Decision, Execution, ExecutionBoard, Validation, ValidationRecord, Verdict,
+    DIMENSIONS, Candidate, CorrectionFeedback, Decision, Execution, ExecutionBoard, Validation, ValidationRecord, Verdict,
 )
 
 
@@ -27,6 +27,49 @@ def _correctable(outcome):
     # SQLSTATE classes 22 and 42 identify query/data errors, not connectivity failures.
     return (outcome.status == ExecutionStatus.EXECUTION_ERROR and outcome.error is not None
             and outcome.error.code[:2] in {"22", "42"} and len(outcome.error.code) == 5)
+
+
+def merge_knowledge(previous, retrieval, *, max_items, token_budget, count_tokens):
+    """Select complete dependency closures, prioritizing the latest retrieval."""
+    all_items = (*retrieval.items, *previous.items)
+    knowledge_payload(all_items)  # Conflicting content must never be silently merged.
+    by_id = {item.knowledge_id: item for item in reversed(all_items)}
+    selected, limits = {}, list(dict.fromkeys((*previous.limits_reached, *retrieval.limits_reached)))
+
+    def closure(root):
+        group, visiting = {}, set()
+        def visit(key):
+            if key in group:
+                return
+            if key in visiting:
+                raise ValueError("Cyclic knowledge dependency")
+            if key not in by_id:
+                raise KeyError(key)
+            visiting.add(key)
+            obj = by_id[key]
+            for rel in obj.relationships:
+                if rel.relation == "depends_on" and rel.source_id == key:
+                    visit(rel.target_id)
+            visiting.remove(key)
+            group[key] = obj
+        visit(root)
+        return group
+
+    for item in all_items:
+        if item.knowledge_id in selected:
+            continue
+        try:
+            group = closure(item.knowledge_id)
+        except KeyError as exc:
+            limits.append(f"context_missing_dependency:{item.knowledge_id}:{exc.args[0]}")
+            continue
+        combined = {**selected, **group}
+        if len(combined) > max_items or knowledge_tokens(tuple(combined.values()), count_tokens) > token_budget:
+            limits.append(f"context_dropped:{item.knowledge_id}")
+            continue
+        selected = combined
+    return retrieval.model_copy(update={"items": tuple(selected.values()),
+        "limits_reached": tuple(dict.fromkeys(limits))})
 
 
 class ProposedOrchestrator:
@@ -46,8 +89,6 @@ class ProposedOrchestrator:
                  if previous_board else ExecutionBoard(run_id=context.run_id,
                      original_question=context.original_question, interactions=context.interactions))
         prior_candidate_count = len(board.sql_candidates)
-        previous_needs = (set(board.intent_assessment.knowledge_needs)
-                          if board.intent_assessment else set())
         stage = "interpreter"
         common = {"question": context.original_question,
                   "history": [i.model_dump(mode="json") for i in context.interactions]}
@@ -96,15 +137,6 @@ class ProposedOrchestrator:
                         if intent.decision != Decision.PROCEED:
                             board = board.model_copy(update={"stage": intent.decision.value.lower(),
                                                              "terminal_message": intent.reason})
-                        elif (previous_board and previous_board.intent_assessment
-                              and current.active_knowledge_context
-                              and current.active_knowledge_context.items
-                              and intent.intent == previous_board.intent_assessment.intent
-                              and not current.active_knowledge_context.limits_reached
-                              and set(intent.knowledge_needs) <= previous_needs):
-                            board = board.model_copy(update={"stage": "retrieved"})
-                            span.event("knowledge_reused", {"knowledge_ids": [
-                                item.knowledge_id for item in current.active_knowledge_context.items]})
                         await workflow_context.send_message(board)
 
                     @executor(id="retrieve", input=ExecutionBoard, output=ExecutionBoard)
@@ -118,24 +150,9 @@ class ProposedOrchestrator:
                             target=context.target, knowledge_version=context.profile.knowledge_version,
                             needs=needs, max_items=self.max_items, token_budget=self.token_budget))
                         if current.active_knowledge_context:
-                            previous = current.active_knowledge_context
-                            by_id = {item.knowledge_id: item for item in previous.items}
-                            for item in retrieval.items:
-                                if item.knowledge_id in by_id:
-                                    old = by_id[item.knowledge_id]
-                                    if (old.content, old.provenance, old.relationships) != (
-                                        item.content, item.provenance, item.relationships
-                                    ):
-                                        raise ValueError("Conflicting knowledge fixture")
-                                    continue
-                                by_id[item.knowledge_id] = item
-                            limits = list(dict.fromkeys(previous.limits_reached + retrieval.limits_reached))
-                            active = retrieval.model_copy(update={"items": tuple(by_id.values()),
-                                "limits_reached": tuple(dict.fromkeys(limits))})
-                            # Do not truncate a dependency group or count characters as tokens.
-                            count_tokens = getattr(self.retriever, "count_tokens", default_count_tokens)
-                            if len(active.items) > self.max_items or knowledge_tokens(active.items, count_tokens) > self.token_budget:
-                                raise ValueError("Combined knowledge exceeds retrieval budget")
+                            active = merge_knowledge(current.active_knowledge_context, retrieval,
+                                max_items=self.max_items, token_budget=self.token_budget,
+                                count_tokens=getattr(self.retriever, "count_tokens", default_count_tokens))
                         else:
                             active = retrieval
                         # Normalize once so planner and validator see the same unique items.
@@ -261,8 +278,25 @@ class ProposedOrchestrator:
                         assessment = await self.validator.run(request)
                         # Revalidate even custom validator implementations at the selection boundary.
                         assessment = Validation.model_validate(assessment.model_dump(mode="json"))
+                        if assessment.verdict == Verdict.REVISE and not any(
+                            r.status.value in {"UNMET", "CONTRADICTED", "MISSING_EVIDENCE"}
+                            for r in assessment.requirements
+                        ):
+                            raise ValueError("REVISE requires a specific unsupported requirement")
                         if assessment.verdict == Verdict.ACCEPT and not assessment.requirements:
                             raise ValueError("ACCEPT requires semantic requirement assessments")
+                        if (assessment.verdict == Verdict.ACCEPT and current.feedback
+                                and current.feedback.source == "validator" and current.validation_records
+                                and current.validation_records[-1].candidate_id == current.feedback.candidate_id):
+                            prior = current.validation_records[-1].assessment.requirements
+                            now = {r.requirement.strip().casefold(): r for r in assessment.requirements}
+                            if any(r.requirement.strip().casefold() not in now for r in prior):
+                                raise ValueError("Correction must reassess all prior requirements")
+                        if assessment.verdict == Verdict.ACCEPT and (
+                            len(assessment.dimension_assessments) != len(DIMENSIONS)
+                            or {d.dimension for d in assessment.dimension_assessments} != set(DIMENSIONS)
+                        ):
+                            raise ValueError("ACCEPT requires all validation dimensions")
                         usage = getattr(self.validator, "last_usage", None)
                         record = ValidationRecord(candidate_id=candidate.candidate_id,
                             result_id=execution.result_id, assessment=assessment,

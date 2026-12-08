@@ -13,7 +13,7 @@ from app.contracts.models import Action, ExecutionProfile, KnowledgeItem, Relati
 from app.contracts.typed_values import decode_value
 from app.engines.proposed import ProposedEngine
 from app.engines.proposed.fixtures import FixtureRetriever
-from app.engines.proposed.models import IntentAssessment, Plan, Validation
+from app.engines.proposed.models import DIMENSIONS, IntentAssessment, Plan, Validation
 from app.integrations.sql.executor import ExecutorConfig, PostgresSqlExecutor
 from app.persistence.store import Store
 
@@ -82,10 +82,10 @@ def test_complete_proposed_lifecycle():
                 decision = "REVISE"
             else:
                 decision = "ACCEPT"
-            return Validation(verdict=decision, reason="Which transactions?" if decision == "CLARIFY" else "synthetic",
+            return Validation(dimension_assessments=tuple({"dimension": d, "applicability": "APPLICABLE", "evidence": "synthetic evidence"} for d in DIMENSIONS), verdict=decision, reason="Which transactions?" if decision == "CLARIFY" else "synthetic",
                 evidence="synthetic", correction="Use sum(amount)" if decision == "REVISE" else None,
                 missing_knowledge=(), requirements=({"requirement": "total amount",
-                    "status": "SUPPORTED", "evidence": "fixture"},))
+                    "status": "UNMET" if decision == "REVISE" else "SUPPORTED", "evidence": "fixture"},))
 
     class Retriever(FixtureRetriever):
         async def retrieve(self, request):
@@ -206,7 +206,7 @@ def test_real_maf_agents_use_shared_model_and_selected_result():
             elif output_type is Plan:
                 result = Plan(decision="PROCEED", sql="SELECT sum(amount) FROM example", reason="calculate")
             elif output_type is Validation:
-                result = Validation(verdict="ACCEPT", reason="matches", evidence="query and schema",
+                result = Validation(dimension_assessments=tuple({"dimension": d, "applicability": "APPLICABLE", "evidence": "synthetic evidence"} for d in DIMENSIONS), verdict="ACCEPT", reason="matches", evidence="query and schema",
                                     correction=None, missing_knowledge=(), requirements=({"requirement": "total amount",
                     "status": "SUPPORTED", "evidence": "fixture"},))
             else:

@@ -6,14 +6,14 @@ import pytest
 from pydantic import ValidationError
 
 from app.contracts.models import ExecutionStatus, Interaction, QueryResult, RetrievalResult, SqlOutcome
-from app.engines.proposed.models import IntentAssessment, Plan, Validation
+from app.engines.proposed.models import DIMENSIONS, IntentAssessment, Plan, RequirementStatus, Validation
 from app.engines.proposed.orchestrator import ProposedOrchestrator
 from app.observability.recorder import EvidenceRecorder
 from test_core import MemoryStore, context
 
 
 def assessment(verdict="ACCEPT", status="SUPPORTED", *, missing=(), correction=None):
-    return Validation(verdict=verdict, reason="fixture", evidence="fixture evidence",
+    return Validation(dimension_assessments=tuple({"dimension": d, "applicability": "APPLICABLE", "evidence": "synthetic evidence"} for d in DIMENSIONS), verdict=verdict, reason="fixture", evidence="fixture evidence",
         correction=correction, missing_knowledge=missing,
         requirements=({"requirement": "sum eligible invoices", "status": status,
                        "evidence": "fixture evidence"},))
@@ -137,11 +137,11 @@ def test_selection_boundary_rejects_legacy_or_invalid_assessment():
 
 def test_original_question_and_confirmed_clarification_reach_validator():
     interaction = Interaction(clarification="Which currency?", reply="Only euros")
-    contradiction = Validation(verdict="REVISE", reason="Intent omits the euro restriction",
+    contradiction = Validation(dimension_assessments=tuple({"dimension": d, "applicability": "APPLICABLE", "evidence": "synthetic evidence"} for d in DIMENSIONS), verdict="REVISE", reason="Intent omits the euro restriction",
         evidence="Confirmed clarification requires euros", correction="Filter to euros",
         missing_knowledge=(), requirements=({"requirement": "only euros",
         "status": "CONTRADICTED", "evidence": "The current candidate has no currency filter"},))
-    board, _, _, validator, _ = run(["SELECT 1", "SELECT 2"], [contradiction, assessment()],
+    board, _, _, validator, _ = run(["SELECT 1", "SELECT 2"], [contradiction, assessment().model_copy(update={"requirements": contradiction.requirements and (contradiction.requirements[0].model_copy(update={"status": RequirementStatus.SUPPORTED}),)})],
                                      interactions=(interaction,))
     assert board.stage == "validated"
     assert validator.requests[0]["history"] == [{"clarification": "Which currency?", "reply": "Only euros"}]
@@ -149,15 +149,59 @@ def test_original_question_and_confirmed_clarification_reach_validator():
 
 
 def test_relationship_mapping_missing_triggers_targeted_retrieval():
-    revise = Validation(verdict="REVISE", reason="Employee assignment does not establish manager role",
+    revise = Validation(dimension_assessments=tuple({"dimension": d, "applicability": "APPLICABLE", "evidence": "synthetic evidence"} for d in DIMENSIONS), verdict="REVISE", reason="Employee assignment does not establish manager role",
         evidence="The relationship mapping is absent", correction="Retrieve the manager role mapping",
         missing_knowledge=("Meaning of manager role in employee assignments",), requirements=({
             "requirement": "count department managers", "status": "MISSING_EVIDENCE",
             "evidence": "No role mapping supplied"},))
-    accepted = Validation(verdict="ACCEPT", reason="supported", evidence="mapping and SQL",
+    accepted = Validation(dimension_assessments=tuple({"dimension": d, "applicability": "APPLICABLE", "evidence": "synthetic evidence"} for d in DIMENSIONS), verdict="ACCEPT", reason="supported", evidence="mapping and SQL",
         correction=None, missing_knowledge=(), requirements=({"requirement": "count department managers",
         "status": "SUPPORTED", "evidence": "role mapping and SQL"},))
     board, _, retriever, _, _ = run(["SELECT 1", "SELECT 2"], [revise, accepted],
                                      question="How many department managers are there?")
     assert board.stage == "validated"
     assert retriever.requests[1].needs == ("Meaning of manager role in employee assignments",)
+
+
+def test_accept_without_fixed_dimensions_is_not_selected():
+    output = assessment().model_copy(update={"dimension_assessments": ()})
+    board, _, _, _, _ = run(["SELECT 1"], [output])
+    assert board.stage == "failed:validator" and board.selected_result is None
+
+
+def test_correction_cannot_drop_previously_assessed_requirement():
+    revise = Validation(verdict="REVISE", reason="direction is reversed",
+        evidence="SQL selects outgoing but codebook says incoming", correction="Use incoming code",
+        missing_knowledge=(), requirements=(
+            {"requirement": "incoming direction", "status": "CONTRADICTED", "evidence": "wrong code"},
+            {"requirement": "destination is present", "status": "SUPPORTED", "evidence": "IS NOT NULL"}))
+    accepted = assessment().model_copy(update={"requirements": (revise.requirements[0].model_copy(
+        update={"status": RequirementStatus.SUPPORTED, "evidence": "incoming code"}),)})
+    board, _, _, _, _ = run(["SELECT 1", "SELECT 2"], [revise, accepted])
+    assert board.stage == "failed:validator" and board.selected_result is None
+
+
+@pytest.mark.parametrize("bad,good,requirement,evidence", [
+    ("SELECT outgoing FROM transfer", "SELECT incoming FROM transfer", "incoming direction", "incoming codebook"),
+    ("SELECT district FROM geography", "SELECT region FROM geography", "region grouping", "region mapping"),
+    ("SELECT inclusive_mean FROM peers", "SELECT other_mean FROM peers", "exclude subject", "peer definition"),
+    ("SELECT zero_is_null FROM sample", "SELECT null_only FROM sample", "null only", "missingness definition"),
+    ("SELECT unordered FROM sample", "SELECT ordered FROM sample", "secondary ordering", "ordering requirement"),
+    ("SELECT timestamp_bucket FROM sample", "SELECT date_bucket FROM sample", "date output", "output contract"),
+    ("SELECT group_average FROM sample", "SELECT pooled_share FROM sample", "pooled denominator", "denominator requirement"),
+])
+def test_synthetic_defect_correction_preserves_independent_constraint(bad, good, requirement, evidence):
+    # The fixture verdict is deliberately independent of the SQL generator; it is not a model accuracy claim.
+    revise = Validation(verdict="REVISE", reason=requirement, evidence=evidence,
+        correction=f"Correct {requirement}", missing_knowledge=(), requirements=(
+            {"requirement": requirement, "status": "CONTRADICTED", "evidence": evidence},
+            {"requirement": "preserve scope", "status": "SUPPORTED", "evidence": "scope predicate"}))
+    accepted = assessment().model_copy(update={"requirements": tuple(
+        r.model_copy(update={"status": RequirementStatus.SUPPORTED})
+        for r in revise.requirements)})
+    board, planner, _, validator, _ = run([bad, good], [revise, accepted])
+    assert board.stage == "validated" and board.corrections_used == 1
+    assert planner.requests[1]["previous_sql"] == bad
+    assert planner.requests[1]["feedback"]["instruction"] == f"Correct {requirement}"
+    assert validator.requests[1]["sql"] == good
+    assert len(validator.requests[1]["correction_context"]["previous_validation"]["requirements"]) == 2

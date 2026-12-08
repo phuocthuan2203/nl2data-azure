@@ -69,6 +69,29 @@ class SemanticRequirement(Artifact):
     status: RequirementStatus
     evidence: str = Field(min_length=1)
 
+    @model_validator(mode="after")
+    def nonblank(self):
+        if not self.requirement.strip() or not self.evidence.strip():
+            raise ValueError("Requirement and evidence must be nonblank")
+        return self
+
+
+DIMENSIONS = ("entities", "relationships", "predicates", "encoded_values", "scope",
+              "aggregation", "denominator", "null_handling", "ordering", "result_contract")
+
+
+class DimensionAssessment(Artifact):
+    dimension: str
+    applicability: str
+    evidence: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def check_dimension(self):
+        if (self.dimension not in DIMENSIONS or self.applicability not in {"APPLICABLE", "NOT_APPLICABLE"}
+                or not self.evidence.strip()):
+            raise ValueError("Invalid validation dimension")
+        return self
+
 
 class Validation(Artifact):
     verdict: Verdict
@@ -78,9 +101,12 @@ class Validation(Artifact):
     missing_knowledge: tuple[str, ...]
     # Default allows historic boards to be read; new ACCEPTs are checked at the boundary.
     requirements: tuple[SemanticRequirement, ...] = ()
+    dimension_assessments: tuple[DimensionAssessment, ...] = ()
 
     @model_validator(mode="after")
     def check_feedback(self):
+        if not self.reason.strip() or not self.evidence.strip():
+            raise ValueError("Reason and evidence must be nonblank")
         if self.verdict == Verdict.REVISE and not (self.correction and self.correction.strip()):
             raise ValueError("REVISE requires actionable correction")
         if self.verdict == Verdict.ACCEPT and (

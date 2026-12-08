@@ -19,7 +19,7 @@ from app.contracts.models import ExecutionProfile
 from app.contracts.typed_values import decode_value
 from app.engines.baseline.engine import BaselineEngine
 from app.engines.proposed import ProposedEngine
-from app.engines.proposed.models import IntentAssessment, Plan, Validation
+from app.engines.proposed.models import DIMENSIONS, IntentAssessment, Plan, Validation
 from app.integrations.gremlin.adapter import GET_IN_EDGES, GET_OUT_EDGES, GET_VERTEX, CosmosTraversal
 from app.integrations.search.adapter import EvidenceSearchRetriever
 from app.integrations.sql.executor import ExecutorConfig, PostgresSqlExecutor
@@ -94,10 +94,10 @@ class Model:
                 verdict = "CLARIFY"
             else:
                 verdict = "ACCEPT"
-            result = Validation(verdict=verdict, reason="Which transactions?" if verdict == "CLARIFY" else "fixture",
+            result = Validation(dimension_assessments=tuple({"dimension": d, "applicability": "APPLICABLE", "evidence": "synthetic evidence"} for d in DIMENSIONS), verdict=verdict, reason="Which transactions?" if verdict == "CLARIFY" else "fixture",
                                 evidence="fixture", correction="Use sum" if verdict == "REVISE" else None,
                                 missing_knowledge=(), requirements=({"requirement": "total amount",
-                    "status": "SUPPORTED", "evidence": "fixture"},))
+                    "status": "UNMET" if verdict == "REVISE" else "SUPPORTED", "evidence": "fixture"},))
         return result, None
 
 

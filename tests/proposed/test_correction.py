@@ -8,7 +8,7 @@ import pytest
 from app.contracts.models import ErrorInfo, ExecutionStatus, SqlOutcome
 from app.contracts.typed_values import decode_value
 from app.engines.proposed.agents import make_validator
-from app.engines.proposed.models import IntentAssessment, Plan, Validation
+from app.engines.proposed.models import DIMENSIONS, IntentAssessment, Plan, Validation
 from app.engines.proposed.orchestrator import ProposedOrchestrator
 from app.integrations.sql.executor import ExecutorConfig, PostgresSqlExecutor
 from app.observability.recorder import EvidenceRecorder
@@ -40,9 +40,9 @@ class Validator:
 
 
 def verdict(value, *, missing=()):
-    return Validation(verdict=value, reason="synthetic issue", evidence="synthetic evidence",
+    return Validation(dimension_assessments=tuple({"dimension": d, "applicability": "APPLICABLE", "evidence": "synthetic evidence"} for d in DIMENSIONS), verdict=value, reason="synthetic issue", evidence="synthetic evidence",
         correction="Use sum(amount)" if value == "REVISE" else None, missing_knowledge=missing,
-        requirements=({"requirement": "total amount", "status": "SUPPORTED", "evidence": "fixture"},))
+        requirements=({"requirement": "total amount", "status": "UNMET" if value == "REVISE" else "SUPPORTED", "evidence": "fixture"},))
 
 
 def execute(sql, verdicts, *, executor=None, max_corrections=2, retriever=None):
