@@ -8,6 +8,36 @@ Phiên bản contract: `1.0.0`, khai báo tại `app/contracts/__init__.py`. Cá
 
 `GET /api/runs/{run_id}/evidence` yêu cầu cùng owner như các tuyến run; trả profile snapshot, engine/target, elapsed time, selected candidate/SQL/result ID và delivered result ID tách biệt. Các trường selected/delivered nullable khi chưa có kết quả, kể cả lỗi kỹ thuật. Profile runtime ghi fingerprint source/schema, mode, phiên bản và giới hạn không chứa credential; snapshot cũ có thể không có trường này. Fingerprint source bao gồm mã `app`, template, prompt, migration và lockfile, không bao gồm mã factory Gremlin bên ngoài hay trạng thái dịch vụ. Evidence công khai lọc trace theo danh sách trường cho phép: verdict và định danh validation/correction được giữ, nhưng request/response model, lý do và feedback nội bộ không xuất ra API. Knowledge đã truy xuất và provenance được ghi cho run mới; trace cũ có thể chỉ có ID. Chi tiết UI và cấu hình owner tại [hướng dẫn chạy](local-start.md).
 
+## Handoff HTTP cho evaluator E0
+
+Base URL owner: `http://127.0.0.1:18710`. Local runtime gán owner `local-development` ở server; đây không phải authentication production. JSON body không chấp nhận field bổ sung. Các tuyến do [API adapter](../app/api/routes.py) cung cấp:
+
+| Method / đường dẫn | Request | Response |
+|---|---|---|
+| `POST /api/runs` | `{"engine":"baseline|proposed","target":"financial","question":"…","profile":"evaluation"}`; chọn một giá trị engine | `202`, RunView |
+| `GET /api/runs/{run_id}` | — | RunView |
+| `POST /api/runs/{run_id}/clarifications` | `{"reply":"…"}` | `202`, RunView |
+| `GET /api/runs/{run_id}/result` | — | ResultView cho answer được giao |
+| `GET /api/runs/{run_id}/evidence` | — | EvidenceView |
+
+RunView gồm `run_id`, `owner_id`, `status`, `initial_action`, `terminal_action`, `outcome_reason`, `response`, `error`; response nullable chứa `message`, `delivered_result_id`; error nullable chứa `code`, `message`, `stage`. `QUEUED → PROCESSING → WAITING` yêu cầu reply rồi trở về `QUEUED`; `COMPLETED` có terminal action `ANSWER` hoặc `REFUSE`; `FAILED` không có terminal action, có reason/error. `initial_action` có thể là `CLARIFY` hoặc null khi lỗi trước action đầu. Sau một clarification, nếu engine yêu cầu clarification tiếp, Baseline trả `FAILED/clarification_limit`, Proposed trả `COMPLETED/REFUSE` với reason `clarification_limit`.
+
+`404` biểu thị run/result không tồn tại hoặc không thuộc owner; `409` là transition không hợp lệ; `422` là request hoặc engine/profile không hợp lệ; `503` là queue đầy hoặc service không sẵn sàng. Server không có submission idempotency key: khi response POST không chắc chắn, bảo toàn journal và đối soát trước khi tiếp tục, không tự gửi lại.
+
+ResultView có `run_id`, `owner_id`, `result_id`, `result`; result gồm `columns[{name,database_type,nullable}]`, `rows`, `row_count`, `is_complete`. Mỗi cell `{type,value}` dùng các tag `null`, `bool`, `int`, `float`, `decimal`, `timestamp`, `date`, `text`, `array`, `object`; int và decimal biểu diễn bằng chuỗi, array/object chứa tagged cell. Với answer, đối chiếu `selected_result_id`, `delivered_result_id`, `response.delivered_result_id` và `ResultView.result_id`. Public evidence không đảm bảo tiết lộ final candidate/SQL chưa được chọn. Result không đầy đủ không được giao. Chi tiết usage và duration ở phần đo lường bên dưới; các tổng null là unknown.
+
+Profile `evaluation` áp dụng cho cả hai engine, giống cấu hình runtime hiện hành và `owner-live` ở graph mode `cosmos`, trừ tên và tối đa **một** clarification; Proposed tối đa **hai** correction trên toàn run, kể cả sau continuation. `owner-live` vẫn cho phép ba clarification và hai correction. `GET /evidence` cung cấp `profile` snapshot, `engine`, `target`, `elapsed_seconds`, `spans`, `usage`, `usage_summary`, `durations`, `selected_candidate_id`, `selected_result_id`, `selected_sql`, `delivered_result_id`. Kiểm tra snapshot thực tế trước khi freeze; cấu hình runtime chỉ phản ánh cấu hình khai báo, không xác nhận nội dung dịch vụ hay revision ứng dụng đang chạy.
+
+Candidate hiện tại có fingerprint dự kiến: `source_sha256=045a5ad72450db340cafbeed51551ed0f33be4ebc9e7a7ecaa7f68a44f9e1f09`, `schema_sha256=d7090630779e33f9a7d1388bf63bb01c1fb57737ade768f91458989f4faf2d7b`, `prompt_version=096f53a7e282847ec6360dcbcdebb5e3198e8a3a7518b76675aa113d5c141711` cho graph mode bật. Chúng là giá trị tính từ checkout, phải đối chiếu evidence sau khi owner restart; không phải xác nhận process hiện tại. Target `financial`, `data_version=bird_minidev_financial`, `knowledge_version=i1-financial-v1`, Search index dự kiến `nl2data-financial-v1`; phiên bản model/deployment và trạng thái DB/Search/graph thực tế cần được owner xác nhận. Tài sản snapshot và provenance tại [dataset manifest](../data/financial/dataset/snapshot-manifest.json) và [knowledge manifest](../data/financial/knowledge/canonical/i1-financial-v1/manifest.json).
+
+### Giới hạn runtime và đề xuất pilot
+
+`evaluation`: tối đa 1 clarification, 2 correction Proposed; mỗi invocation tối đa 1 attempt và SDK retry tắt. Chat `gpt-4.1-mini`, embedding `text-embedding-3-small` 1.536 chiều; không cấu hình giới hạn token output model. Timeout: model 30 giây/attempt, Search 30 giây/request, SQL 20 giây, processing 60 giây mỗi segment; thời gian WAITING không thuộc processing. Graph client không có timeout riêng tại runtime. SQL tối đa 100.000 dòng, 32.000.000 byte hàng, 100.000 byte SQL; queue 100, concurrency 5.
+
+Baseline hybrid thực hiện một Search và một embedding input mỗi segment, tối đa 10 item và 4.000 knowledge token. Proposed có tối đa 20 item context, 4.000 knowledge token; mỗi retrieval graph giới hạn 3 seed/need, 12 seed tổng, depth 2, 60 candidate, 12 item được chọn, 240 graph call, 60 edge/node và hub limit 8; Search vector `k=50`. Mỗi run có tối đa hai supplementary retrieval do correction. Các giới hạn seed và graph được áp dụng sau Search cho từng need: `knowledge_needs` và `missing_knowledge` chưa có giới hạn số lượng, vì vậy Search và embedding có thể khuếch đại không có cận cấu hình cố định. Không suy số request từ giới hạn seed.
+
+Đề xuất chờ owner duyệt, **chưa được thực thi**: tối đa 3 need riêng biệt mỗi retrieval, loại trùng bằng chuẩn hóa khoảng trắng và so sánh không phân biệt chữ hoa/thường, giữ thứ tự và nội dung gốc; không gộp ngữ nghĩa khác nhau. Khi vượt giới hạn, trả lỗi/giới hạn tường minh và giữ evidence; không cắt âm thầm. Ngưỡng có thể bỏ sót nhu cầu nghiệp vụ nên cần đánh giá semantic completeness bằng fixture và quyết định owner trước khi triển khai. Với chính sách đề xuất và không có retry, cận pilot mỗi run là Baseline tối đa 2 chat + 2 embedding input, Proposed tối đa 10 chat + 12 Search/embedding input (tối đa 2 segment ban đầu và 2 supplementary retrieval, mỗi retrieval tối đa 3 need). Đây là cận dự kiến phụ thuộc chính sách chưa duyệt, không phải enforcement hiện tại; các lần operator tạo lại run phải tính riêng.
+
 Cài đặt cục bộ từ bản checkout sạch bằng `uv sync --locked`, smoke bằng `uv run --locked python -m app`, kiểm tra bằng `uv run --locked pytest -q` và `uv run --locked ruff check app tests`. Chỉ dùng fixture synthetic; kiểm chứng adapter thật, database, HTTP ownership và Azure thuộc các WP sau.
 
 ## DEC-01 — Ngân sách business knowledge dùng chung

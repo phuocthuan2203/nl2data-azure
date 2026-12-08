@@ -138,7 +138,10 @@ def create_app():
         max_clarification_turns=3, max_correction_attempts=2 if graph_mode != "disabled" else 0, sql_timeout_seconds=20,
         processing_timeout_seconds=60, knowledge_version="i1-financial-v1",
         data_version="bird_minidev_financial", prompt_version=prompt_version, runtime=runtime)
-    manager = RunManager(store, engines, {profile_name: profile})
+    evaluation = profile.model_copy(update={"name": "evaluation", "max_clarification_turns": 1,
+                                             "max_correction_attempts": 2})
+    profiles = {profile.name: profile, evaluation.name: evaluation}
+    manager = RunManager(store, engines, profiles)
 
     async def local_owner():
         return "local-development"
@@ -167,5 +170,5 @@ def create_app():
     app = FastAPI(lifespan=lifespan)
     app.include_router(api_router(manager, local_owner))
     app.include_router(web_router(manager, local_owner, engines=list(engines),
-                                  targets=["financial"], profiles=[profile_name]))
+                                  targets=["financial"], profiles=list(profiles)))
     return app

@@ -67,6 +67,8 @@ docker port nl2data-wp03-financial 5432/tcp
 
 Mở `http://127.0.0.1:18710/`, chọn target `financial`, profile `owner-live`, lần lượt chọn `baseline` và `proposed` với câu hỏi synthetic “How many accounts are in the database?”. Kiểm tra trạng thái, kết quả, SQL và trang trace/usage; với Proposed kiểm tra thêm retrieval graph và validation/correction nếu có. Giá trị 4.500 đã được đối chiếu read-only, nhưng kết quả từng engine phải được owner kiểm chứng. Kết thúc process bằng Ctrl+C.
 
+Profile `evaluation` cũng được đăng ký cho cả hai engine: tối đa một clarification và hai correction Proposed; `owner-live` giữ nguyên. Handoff và giới hạn hiện hành cho evaluator nằm tại [contract](01-shared-contracts.md#handoff-http-cho-evaluator-e0). Để chuyển process đang chạy sang revision mới, owner dừng process đó bằng Ctrl+C và chạy lại chính lệnh owner acceptance ở trên từ checkout đã xác minh, không tạo lại database hay chạy migration. Đối chiếu fingerprint trong evidence sau restart; HTTP 200 không chứng minh revision.
+
 Ngân sách toàn bộ smoke là tối đa 15 chat calls và 10 embedding inputs, kể cả lỗi và retry. Mỗi invocation model đặt một attempt, nhưng một run Proposed có thể gọi model/retrieval nhiều lần; giới hạn tổng smoke không được runtime tự thực thi. Owner theo dõi usage sau từng run và dừng trước khi vượt ngân sách, không tự chạy lại khi lỗi hoặc khi không thể xác định số đã dùng. Usage/cost chưa biết không được giả định bằng không. Không chạy ingestion hay evaluation trong bước này.
 
 Nếu thiếu cấu hình graph/Search, runtime báo lỗi thay vì tự chuyển sang fixture. Driver Cosmos là compatibility đã thử nghiệm; giới hạn `coverage_unverified` vẫn áp dụng và smoke riêng lẻ không thay thế acceptance WP-06 đầy đủ.

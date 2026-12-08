@@ -155,7 +155,8 @@ def test_both_engines_http_and_durable_evidence():
     profile = ExecutionProfile(name="fixture", version="1", model="fixture", max_clarification_turns=2,
         max_correction_attempts=2, sql_timeout_seconds=3, processing_timeout_seconds=30,
         knowledge_version="i1-financial-v1", data_version="fixture", prompt_version="fixture")
-    manager = RunManager(store, engines, {"fixture": profile})
+    evaluation = profile.model_copy(update={"name": "evaluation", "max_clarification_turns": 1})
+    manager = RunManager(store, engines, {"fixture": profile, "evaluation": evaluation})
     async def owner(x_owner: str = Header(default="owner")):
         return x_owner
     @asynccontextmanager
@@ -177,8 +178,8 @@ def test_both_engines_http_and_durable_evidence():
                     return view
                 time.sleep(.05)
             pytest.fail("run did not finish")
-        def submit(engine, question):
-            response = client.post("/api/runs", json={"engine": engine, "target": "financial", "profile": "fixture", "question": question})
+        def submit(engine, question, profile_name="fixture"):
+            response = client.post("/api/runs", json={"engine": engine, "target": "financial", "profile": profile_name, "question": question})
             assert response.status_code == 202, response.text
             run_id = response.json()["run_id"]
             return run_id, poll(run_id)
@@ -235,11 +236,17 @@ def test_both_engines_http_and_durable_evidence():
         assert waiting["status"].lower() == "waiting"
         resumed = resume(waiting_id)
         assert resumed["status"].lower() == "completed", resumed
-        quota_id, quota = submit("proposed", "quota")
+        quota_id, quota = submit("proposed", "quota", "evaluation")
         assert quota["status"].lower() == "waiting"
         exhausted = resume(quota_id)
         assert exhausted["status"].lower() == "failed"
         assert exhausted["outcome_reason"] == "failed_correction_exhausted"
+        quota_evidence = client.get(f"/api/runs/{quota_id}/evidence").json()
+        assert quota_evidence["profile"]["max_correction_attempts"] == 2
+        quota_events = [e for span in quota_evidence["spans"] for e in span["events"]]
+        corrections = sorted((e for e in quota_events if e["name"] == "correction"),
+                             key=lambda event: event["occurred_at"])
+        assert [e["payload"]["attempt"] for e in corrections] == [1, 2]
         typed_id, typed = submit("proposed", "typed")
         assert typed["status"].lower() == "completed"
         data = result(typed_id)
@@ -268,6 +275,19 @@ def test_application_factory_registers_both_engines(monkeypatch, graph_mode):
     from app.contracts.models import EmbeddingResponse, Usage
 
     class FixtureModel(Model):
+        async def invoke(self, request):
+            if '"original_question": "repeat_clarify"' in request.content:
+                return SimpleNamespace(content=json.dumps({"action": "clarify", "sql": None,
+                                                           "message": "Which?"}))
+            return await super().invoke(request)
+
+        async def invoke_typed(self, request, output_type):
+            payload = json.loads(request.content.splitlines()[-1])
+            if output_type is IntentAssessment and payload["question"] == "repeat_clarify":
+                return IntentAssessment(decision="CLARIFY", intent="fixture", knowledge_needs=(),
+                                        reason="Which?"), None
+            return await super().invoke_typed(request, output_type)
+
         async def embed(self, request):
             return EmbeddingResponse(vectors=(tuple([0.1] * 1536),), usage=Usage(
                 invocation_id=uuid4(), run_id=request.run_id, span_id=uuid4(),
@@ -323,7 +343,7 @@ def test_application_factory_registers_both_engines(monkeypatch, graph_mode):
     profile = "local-graph-fixture" if graph_mode == "fixture" else "owner-live"
     with TestClient(app) as client:
         page = client.get("/").text
-        assert "baseline" in page and "proposed" in page and profile in page
+        assert "baseline" in page and "proposed" in page and profile in page and "evaluation" in page
         for engine in ("baseline", "proposed"):
             response = client.post("/api/runs", json={"engine": engine, "target": "financial",
                 "profile": profile, "question": "initial"})
@@ -337,6 +357,10 @@ def test_application_factory_registers_both_engines(monkeypatch, graph_mode):
             assert view["status"].lower() == "completed", view
             assert client.get(f"/api/runs/{run_id}/result").status_code == 200
             evidence = client.get(f"/api/runs/{run_id}/evidence").json()
+            assert evidence["profile"]["name"] == profile
+            assert evidence["profile"]["max_clarification_turns"] == 3
+            assert evidence["profile"]["max_correction_attempts"] == 2
+            owner_profile = evidence["profile"]
             runtime = evidence["profile"]["runtime"]
             assert runtime["graph_mode"] == graph_mode and runtime["search_mode"] == "hybrid"
             assert runtime["search_index"] == "fixture" and len(runtime["source_sha256"]) == 64
@@ -345,6 +369,36 @@ def test_application_factory_registers_both_engines(monkeypatch, graph_mode):
             if graph_mode == "cosmos":
                 assert runtime["gremlin_client_version"] == "3.8.2"
                 assert runtime["gremlin_factory"] == "fixture_gremlin_factory:create"
+        for engine in ("baseline", "proposed"):
+            response = client.post("/api/runs", json={"engine": engine, "target": "financial",
+                "profile": "evaluation", "question": "repeat_clarify"})
+            assert response.status_code == 202
+            run_id = response.json()["run_id"]
+            for _ in range(300):
+                view = client.get(f"/api/runs/{run_id}").json()
+                if view["status"] == "WAITING":
+                    break
+                time.sleep(.05)
+            assert view["status"] == "WAITING" and view["initial_action"] == "CLARIFY"
+            assert client.post(f"/api/runs/{run_id}/clarifications", json={"reply": "fixture"}).status_code == 202
+            for _ in range(300):
+                view = client.get(f"/api/runs/{run_id}").json()
+                if view["status"] in ("COMPLETED", "FAILED"):
+                    break
+                time.sleep(.05)
+            if engine == "baseline":
+                assert view["status"] == "FAILED" and view["outcome_reason"] == "clarification_limit"
+            else:
+                assert view["status"] == "COMPLETED" and view["terminal_action"] == "REFUSE"
+                assert view["outcome_reason"] == "clarification_limit"
+            assert client.post(f"/api/runs/{run_id}/clarifications", json={"reply": "again"}).status_code == 409
+            evidence = client.get(f"/api/runs/{run_id}/evidence").json()
+            assert evidence["profile"]["name"] == "evaluation"
+            assert evidence["profile"]["max_clarification_turns"] == 1
+            assert evidence["profile"]["max_correction_attempts"] == 2
+            assert evidence["profile"]["runtime"] == runtime
+            assert {k: v for k, v in evidence["profile"].items() if k not in ("name", "max_clarification_turns")} == {
+                k: v for k, v in owner_profile.items() if k not in ("name", "max_clarification_turns")}
         if graph_mode == "cosmos":
             graph_client.fail = True
             response = client.post("/api/runs", json={"engine": "proposed", "target": "financial",
