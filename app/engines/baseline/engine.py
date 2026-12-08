@@ -27,7 +27,7 @@ from app.response import compose_result
 
 class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["answer", "clarify", "refuse"]
+    action: Literal["answer", "clarify", "refuse", "unavailable"]
     sql: str | None
     message: str | None
 
@@ -104,6 +104,7 @@ class BaselineEngine:
                     "clarifications": [i.model_dump(mode="json") for i in context.interactions],
                     "structural_schema": schema,
                     "business_knowledge": knowledge_payload(retrieval.items),
+                    "retrieval_limits": list(retrieval.limits_reached),
                 }
                 request = ModelRequest(
                     run_id=context.run_id,
@@ -128,12 +129,16 @@ class BaselineEngine:
                     span.event("decision_validation", {
                         "error_types": sorted({str(error["type"]) for error in exc.errors(
                             include_input=False, include_context=False, include_url=False)}),
-                        "action": action if action in ("answer", "clarify", "refuse") else None,
+                        "action": action if action in ("answer", "clarify", "refuse", "unavailable") else None,
                         "sql_present": bool(parsed.get("sql")),
                         "message_present": bool(parsed.get("message")),
                     })
                     raise
                 span.event("decision", {"action": decision.action})
+                if decision.action == "unavailable":
+                    return self._failure(
+                        context, "insufficient_grounding", "Unable to establish required database grounding", "grounding"
+                    )
                 if decision.action == "clarify":
                     if len(context.interactions) >= context.profile.max_clarification_turns:
                         return self._failure(
