@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 from uuid import uuid4
 
 from agent_framework import WorkflowBuilder, WorkflowContext, executor
@@ -12,7 +13,8 @@ from app.contracts.models import ExecutionStatus, ResultRecord, RetrievalRequest
 from app.knowledge.context import default_count_tokens, knowledge_payload, knowledge_tokens
 
 from .models import (
-    DIMENSIONS, Candidate, CorrectionFeedback, Decision, Execution, ExecutionBoard, Validation, ValidationRecord, Verdict,
+    DIMENSIONS, Candidate, CorrectionFeedback, Decision, Execution, ExecutionBoard, SemanticRequirement, Validation,
+    ValidationRecord, Verdict,
 )
 
 
@@ -27,6 +29,36 @@ def _correctable(outcome):
     # SQLSTATE classes 22 and 42 identify query/data errors, not connectivity failures.
     return (outcome.status == ExecutionStatus.EXECUTION_ERROR and outcome.error is not None
             and outcome.error.code[:2] in {"22", "42"} and len(outcome.error.code) == 5)
+
+
+# Only complete, affirmative output contracts are interpreted without a model.
+_OUTPUT_TYPE = re.compile(
+    r"output column ([a-z_][a-z_0-9]*) must be of type "
+    r"(date|timestamp|timestamptz|text|boolean|integer|bigint|numeric)", re.IGNORECASE)
+_TYPE_ALIASES = {"bool": "boolean", "int4": "integer", "int8": "bigint", "decimal": "numeric",
+                 "timestamp without time zone": "timestamp", "timestamp with time zone": "timestamptz"}
+_KNOWN_TYPES = {"date", "timestamp", "timestamptz", "text", "boolean", "integer", "bigint", "numeric"}
+
+
+def _output_type_conflicts(question, interactions, result):
+    requirements = {}
+    for text in (question, *(i.reply for i in interactions if i.reply)):
+        for clause in re.split(r"[.;!?\n]", text):
+            match = _OUTPUT_TYPE.fullmatch(clause.strip())
+            if match:
+                name, expected = (part.casefold() for part in match.groups())
+                requirements.setdefault(name, set()).add(expected)
+    conflicts = []
+    for name, expected_types in requirements.items():
+        columns = [c for c in result.columns if c.name == name]
+        if len(expected_types) != 1 or len(columns) != 1:
+            continue
+        expected = next(iter(expected_types))
+        actual = columns[0].database_type.strip().casefold()
+        actual = _TYPE_ALIASES.get(actual, actual)
+        if actual in _KNOWN_TYPES and actual != expected:
+            conflicts.append((name, expected, actual))
+    return conflicts
 
 
 def merge_knowledge(previous, retrieval, *, max_items, token_budget, count_tokens):
@@ -278,6 +310,20 @@ class ProposedOrchestrator:
                         assessment = await self.validator.run(request)
                         # Revalidate even custom validator implementations at the selection boundary.
                         assessment = Validation.model_validate(assessment.model_dump(mode="json"))
+                        if assessment.verdict == Verdict.ACCEPT:
+                            conflicts = _output_type_conflicts(context.original_question, context.interactions, result)
+                            if conflicts:
+                                details = "; ".join(
+                                    f"Output column {name} requires {expected}, but execution returned {actual}"
+                                    for name, expected, actual in conflicts)
+                                requirements = tuple(SemanticRequirement(
+                                    requirement=f"Output column {name} must be of type {expected}",
+                                    status="CONTRADICTED", evidence=f"Execution returned {actual}")
+                                    for name, expected, actual in conflicts)
+                                assessment = Validation(verdict=Verdict.REVISE, reason=details, evidence=details,
+                                    correction="Correct the output column types: " + details,
+                                    missing_knowledge=(), requirements=assessment.requirements + requirements,
+                                    dimension_assessments=assessment.dimension_assessments)
                         if assessment.verdict == Verdict.REVISE and not any(
                             r.status.value in {"UNMET", "CONTRADICTED", "MISSING_EVIDENCE"}
                             for r in assessment.requirements

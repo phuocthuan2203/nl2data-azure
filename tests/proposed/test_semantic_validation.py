@@ -5,9 +5,9 @@ import asyncio
 import pytest
 from pydantic import ValidationError
 
-from app.contracts.models import ExecutionStatus, Interaction, QueryResult, RetrievalResult, SqlOutcome
-from app.engines.proposed.models import DIMENSIONS, IntentAssessment, Plan, RequirementStatus, Validation
-from app.engines.proposed.orchestrator import ProposedOrchestrator
+from app.contracts.models import Column, ExecutionStatus, Interaction, QueryResult, RetrievalResult, SqlOutcome
+from app.engines.proposed.models import DIMENSIONS, IntentAssessment, Plan, RequirementStatus, SemanticRequirement, Validation
+from app.engines.proposed.orchestrator import ProposedOrchestrator, _output_type_conflicts
 from app.observability.recorder import EvidenceRecorder
 from test_core import MemoryStore, context
 
@@ -62,15 +62,72 @@ class Validator:
         return output
 
 
-def run(statements, outputs, quota=2, interactions=(), question="What is the total of eligible invoices?"):
+def run(statements, outputs, quota=2, interactions=(), question="What is the total of eligible invoices?", executor=None):
     ctx, store = context(), MemoryStore()
     ctx = ctx.model_copy(update={"original_question": question,
         "interactions": interactions,
         "profile": ctx.profile.model_copy(update={"max_correction_attempts": quota})})
     planner, retriever, validator = Planner(statements), Retriever(), Validator(outputs)
-    board = asyncio.run(ProposedOrchestrator(Interpreter(), planner, retriever, Executor(),
+    board = asyncio.run(ProposedOrchestrator(Interpreter(), planner, retriever, executor or Executor(),
         EvidenceRecorder(store, ctx.run_id), store, "synthetic schema", validator=validator).run(ctx))
     return board, planner, retriever, validator, store
+
+
+def typed_result(name, database_type):
+    return QueryResult(columns=(Column(name=name, database_type=database_type),),
+                       rows=(), row_count=0, is_complete=True)
+
+
+@pytest.mark.parametrize("question,actual,expected", [
+    ("Output column day must be of type date.", "timestamptz", True),
+    ("Output column day must be of type date.", "date", False),
+    ("Output column total must be of type bigint.", "int8", False),
+    ("Output column total must be of type bigint.", "numeric", True),
+    ("Show dates by day.", "timestamptz", False),
+    ("Output column day must be of type date.", "oid:99999", False),
+    ("Do not require output column day must be of type date.", "timestamptz", False),
+])
+def test_explicit_type_check_is_conservative(question, actual, expected):
+    name = "total" if "total" in question else "day"
+    assert bool(_output_type_conflicts(question, (), typed_result(name, actual))) is expected
+
+
+def test_type_conflict_triggers_correction_and_preserves_requirements():
+    class TypedExecutor:
+        async def execute(self, request):
+            kind = "timestamptz" if request.sql == "SELECT 1" else "date"
+            return SqlOutcome(status=ExecutionStatus.SUCCESS, result=typed_result("day", kind))
+
+    accepted = assessment().model_copy(update={"requirements": (
+        assessment().requirements[0], SemanticRequirement(requirement="Output column day must be of type date",
+                                                           status="SUPPORTED", evidence="date metadata"))})
+    board, planner, _, validator, _ = run(["SELECT 1", "SELECT 2"], [assessment(), accepted],
+        question="Show the results. Output column day must be of type date.", executor=TypedExecutor())
+    assert board.stage == "validated" and board.corrections_used == 1
+    assert board.validation_records[0].assessment.verdict == "REVISE"
+    assert "timestamptz" in planner.requests[1]["feedback"]["evidence"]
+    assert "date" in planner.requests[1]["feedback"]["instruction"]
+    assert len(validator.requests[1]["correction_context"]["previous_validation"]["requirements"]) == 2
+
+
+def test_matching_type_accepts_without_correction():
+    class TypedExecutor:
+        async def execute(self, request):
+            return SqlOutcome(status=ExecutionStatus.SUCCESS, result=typed_result("day", "date"))
+
+    board, planner, _, _, _ = run(["SELECT 1"], [assessment()],
+        question="Output column day must be of type date.", executor=TypedExecutor())
+    assert board.stage == "validated" and board.corrections_used == 0
+    assert len(planner.requests) == 1
+
+
+def test_clarification_and_conflicting_or_duplicate_contracts():
+    result = typed_result("day", "timestamptz")
+    reply = Interaction(clarification="Which type?", reply="Output column day must be of type date.")
+    assert _output_type_conflicts("Show the day", (reply,), result)
+    assert not _output_type_conflicts("Output column day must be of type timestamp.", (reply,), result)
+    duplicate = result.model_copy(update={"columns": result.columns * 2})
+    assert not _output_type_conflicts("Output column day must be of type date.", (), duplicate)
 
 
 @pytest.mark.parametrize("status", ["UNMET", "CONTRADICTED", "MISSING_EVIDENCE"])
