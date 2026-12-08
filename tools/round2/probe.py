@@ -28,6 +28,38 @@ PROBES = (
      "SELECT district_id, count(*) FROM client WHERE district_id IS NOT NULL GROUP BY district_id ORDER BY district_id", None),
 )
 
+# Synthetic engineering probes for the final changes, independent of the
+# evaluator's Development cases. Keep the historical Round 2 suite unchanged.
+FINAL_PROBES = tuple(p for p in PROBES if p[0] in {
+    'control-count', 'date-type', 'ambiguous-district',
+}) + (
+    ('peer-average',
+     'For the first five loans by ID whose account district is known and has at least one other loan, '
+     'show loan ID and the average amount of the other loans in that district. Order by loan ID.',
+     'SELECT l.loan_id, (SELECT avg(peer.amount) FROM loan peer '
+     'JOIN account pa ON pa.account_id=peer.account_id '
+     'WHERE pa.district_id=a.district_id AND peer.loan_id<>l.loan_id) '
+     'FROM loan l JOIN account a ON a.account_id=l.account_id '
+     'WHERE a.district_id IS NOT NULL AND EXISTS '
+     '(SELECT 1 FROM loan peer JOIN account pa ON pa.account_id=peer.account_id '
+     'WHERE pa.district_id=a.district_id AND peer.loan_id<>l.loan_id) '
+     'ORDER BY l.loan_id LIMIT 5', None),
+    ('repeated-groups',
+     'For each account with standing orders, count destination pairs used by more than one order. '
+     'A destination is the bank and recipient account pair; exclude incomplete pairs. '
+     'Include only accounts with at least one repeated destination; show the first five account IDs '
+     'and counts in ascending account ID order.',
+     'SELECT account_id, count(*) FROM (SELECT account_id, bank_to, account_to '
+     'FROM public."order" WHERE account_id IS NOT NULL AND bank_to IS NOT NULL '
+     "AND bank_to <> '' AND account_to IS NOT NULL "
+     'GROUP BY account_id, bank_to, account_to HAVING count(*)>1) repeated '
+     'GROUP BY account_id ORDER BY account_id LIMIT 5', None),
+    ('standing-insurance',
+     'How many distinct accounts have an insurance standing order? Count recorded orders, not payments.',
+     'SELECT count(DISTINCT account_id) FROM public."order" '
+     "WHERE k_symbol='POJISTNE' AND account_id IS NOT NULL", None),
+)
+
 
 def api(base, suffix, payload=None):
     data = None if payload is None else json.dumps(payload).encode()
@@ -61,10 +93,12 @@ def main():
     parser.add_argument('--base', default='http://127.0.0.1:18710')
     parser.add_argument('--output', required=True, help='Owner-controlled JSON output path')
     parser.add_argument('--profile', default='owner-live')
+    parser.add_argument('--suite', choices=('round2', 'final'), default='round2')
     args = parser.parse_args()
+    probes = FINAL_PROBES if args.suite == 'final' else PROBES
     if not args.execute:
-        print(json.dumps({'probes': [p[0] for p in PROBES], 'engines': ['baseline', 'proposed'],
-                          'max_initial_runs': len(PROBES) * 2, 'live_calls': 0}))
+        print(json.dumps({'probes': [p[0] for p in probes], 'engines': ['baseline', 'proposed'],
+                          'max_initial_runs': len(probes) * 2, 'live_calls': 0}))
         return
     import psycopg
     from app.contracts.typed_values import decode_value
@@ -74,7 +108,7 @@ def main():
         with conn.transaction():
             conn.execute('SET TRANSACTION READ ONLY')
             for engine in ('baseline', 'proposed'):
-                for name, question, oracle, required_type in PROBES:
+                for name, question, oracle, required_type in probes:
                     expected = conn.execute(oracle).fetchall() if oracle else None
                     run = api(args.base, '', {'engine': engine, 'target': 'financial',
                               'question': question, 'profile': args.profile})
