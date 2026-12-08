@@ -154,6 +154,15 @@ class ProposedOrchestrator:
                                 "source": feedback.source, "feedback": feedback.model_dump(mode="json")})
                         return board
 
+                    def previous_validation(current):
+                        if not current.validation_records:
+                            return None
+                        record = current.validation_records[-1]
+                        if any(c.candidate_id == record.candidate_id
+                               for c in current.sql_candidates[prior_candidate_count:]):
+                            return record.assessment
+                        return None
+
                     @executor(id="interpret", input=ExecutionBoard, output=ExecutionBoard)
                     async def interpret(current, workflow_context: WorkflowContext):
                         nonlocal board, stage
@@ -215,6 +224,9 @@ class ProposedOrchestrator:
                         if current.feedback:
                             request.update({"feedback": current.feedback.model_dump(mode="json"),
                                             "previous_sql": current.sql_candidates[-1].sql})
+                            previous = previous_validation(current)
+                            if previous is not None:
+                                request["previous_validation"] = previous.model_dump(mode="json")
                         result = await self.planner.run(request)
                         board = current.model_copy(update={"plan": result})
                         span.event("plan", {"decision": result.decision, "reason": result.reason,
@@ -299,13 +311,8 @@ class ProposedOrchestrator:
                             request["correction_context"] = {
                                 "attempt": current.corrections_used,
                                 "feedback": current.feedback.model_dump(mode="json"),
-                                "previous_validation": (
-                                    current.validation_records[-1].assessment.model_dump(mode="json")
-                                    if current.validation_records and any(
-                                        c.candidate_id == current.validation_records[-1].candidate_id
-                                        for c in current.sql_candidates[prior_candidate_count:]
-                                    ) else None
-                                ),
+                                "previous_validation": (previous_validation(current).model_dump(mode="json")
+                                    if previous_validation(current) is not None else None),
                             }
                         assessment = await self.validator.run(request)
                         # Revalidate even custom validator implementations at the selection boundary.
@@ -331,10 +338,9 @@ class ProposedOrchestrator:
                             raise ValueError("REVISE requires a specific unsupported requirement")
                         if assessment.verdict == Verdict.ACCEPT and not assessment.requirements:
                             raise ValueError("ACCEPT requires semantic requirement assessments")
-                        if (assessment.verdict == Verdict.ACCEPT and current.feedback
-                                and current.feedback.source == "validator" and current.validation_records
-                                and current.validation_records[-1].candidate_id == current.feedback.candidate_id):
-                            prior = current.validation_records[-1].assessment.requirements
+                        if (assessment.verdict in {Verdict.ACCEPT, Verdict.REVISE} and current.feedback
+                                and previous_validation(current)):
+                            prior = previous_validation(current).requirements
                             now = {r.requirement.strip().casefold(): r for r in assessment.requirements}
                             if any(r.requirement.strip().casefold() not in now for r in prior):
                                 raise ValueError("Correction must reassess all prior requirements")

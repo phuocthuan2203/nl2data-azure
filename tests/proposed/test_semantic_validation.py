@@ -1,11 +1,15 @@
 """Deterministic contract tests; fixtures do not measure model semantic accuracy."""
 
 import asyncio
+import sqlite3
 
 import pytest
 from pydantic import ValidationError
 
-from app.contracts.models import Column, ExecutionStatus, Interaction, QueryResult, RetrievalResult, SqlOutcome
+from app.contracts.models import (
+    Column, ErrorInfo, ExecutionStatus, Interaction, KnowledgeItem, QueryResult, RetrievalResult, SqlOutcome,
+)
+from app.contracts.typed_values import encode_value
 from app.engines.proposed.models import DIMENSIONS, IntentAssessment, Plan, RequirementStatus, SemanticRequirement, Validation
 from app.engines.proposed.orchestrator import ProposedOrchestrator, _output_type_conflicts
 from app.observability.recorder import EvidenceRecorder
@@ -236,6 +240,125 @@ def test_correction_cannot_drop_previously_assessed_requirement():
         update={"status": RequirementStatus.SUPPORTED, "evidence": "incoming code"}),)})
     board, _, _, _, _ = run(["SELECT 1", "SELECT 2"], [revise, accepted])
     assert board.stage == "failed:validator" and board.selected_result is None
+
+
+def test_intermediate_revision_cannot_erase_a_previous_requirement():
+    first = Validation(verdict="REVISE", reason="wrong peer cohort", evidence="subject included",
+        correction="Exclude the subject", missing_knowledge=(), requirements=(
+            {"requirement": "exclude the subject", "status": "CONTRADICTED", "evidence": "included"},
+            {"requirement": "only active members", "status": "SUPPORTED", "evidence": "active filter"}))
+    second = Validation(verdict="REVISE", reason="wrong denominator", evidence="wrong aggregate",
+        correction="Correct denominator", missing_knowledge=(), requirements=(
+            {"requirement": "exclude the subject", "status": "SUPPORTED", "evidence": "excluded"},
+            {"requirement": "correct denominator", "status": "UNMET", "evidence": "wrong aggregate"}))
+    board, _, _, _, _ = run(["SELECT 1", "SELECT 2"], [first, second])
+    assert board.stage == "failed:validator" and board.selected_result is None
+
+
+@pytest.mark.parametrize("preserve", [True, False])
+def test_requirements_survive_execution_error_during_semantic_correction(preserve):
+    class ExecutorWithError:
+        async def execute(self, request):
+            if request.sql == "SELECT 2":
+                return SqlOutcome(status=ExecutionStatus.EXECUTION_ERROR,
+                    error=ErrorInfo(code="42883", message="incompatible types", stage="execute"))
+            return SqlOutcome(status=ExecutionStatus.SUCCESS, result=typed_result("value", "integer"))
+
+    revise = Validation(verdict="REVISE", reason="wrong peer cohort", evidence="subject is included",
+        correction="Exclude the subject from its peer cohort", missing_knowledge=(), requirements=(
+            {"requirement": "exclude the subject", "status": "CONTRADICTED", "evidence": "subject included"},
+            {"requirement": "only active members", "status": "SUPPORTED", "evidence": "active filter"}))
+    selected = revise.requirements if preserve else revise.requirements[:1]
+    accepted = assessment().model_copy(update={"requirements": tuple(
+        item.model_copy(update={"status": RequirementStatus.SUPPORTED}) for item in selected)})
+    board, planner, _, validator, store = run(["SELECT 1", "SELECT 2", "SELECT 3"], [revise, accepted],
+                                              executor=ExecutorWithError())
+    assert planner.requests[2]["feedback"]["source"] == "executor"
+    assert len(planner.requests[2]["previous_validation"]["requirements"]) == 2
+    assert len(validator.requests[1]["correction_context"]["previous_validation"]["requirements"]) == 2
+    if preserve:
+        assert board.stage == "validated" and board.selected_result is not None
+    else:
+        assert board.stage == "failed:validator" and board.selected_result is None
+        assert all(not saved[0].is_selected for saved in store.results.values())
+
+
+@pytest.mark.parametrize("bad,good,requirement,wrong_rows,right_rows", [
+    ("SELECT id, avg(value) OVER (PARTITION BY cohort) FROM members ORDER BY id",
+     "SELECT a.id, (SELECT avg(b.value) FROM members b WHERE b.cohort = a.cohort AND b.id <> a.id) "
+     "FROM members a ORDER BY a.id", "exclude the subject from its peers",
+     [(1, 30.0), (2, 30.0), (3, 30.0)], [(1, 40.0), (2, 35.0), (3, 15.0)]),
+    ("SELECT count(*) - count(DISTINCT cohort) FROM members",
+     "SELECT count(*) FROM (SELECT cohort FROM members GROUP BY cohort HAVING count(*) > 1)",
+     "count repeated groups", [(2,)], [(1,)]),
+    ("SELECT id FROM members WHERE value < 0 AND id = 999",
+     "SELECT id FROM members WHERE value < 0", "apply the requested filter without an extra restriction",
+     [], []),
+])
+def test_synthetic_semantic_correction_with_independent_results(bad, good, requirement, wrong_rows, right_rows):
+    # Scripted assessments verify workflow wiring; they do not measure the model's reasoning.
+    connection = sqlite3.connect(":memory:")
+    connection.execute("CREATE TABLE members (id integer, cohort text, value integer)")
+    connection.executemany("INSERT INTO members VALUES (?, ?, ?)", [(1, "A", 10), (2, "A", 20), (3, "A", 60)])
+    assert connection.execute(bad).fetchall() == wrong_rows
+    assert connection.execute(good).fetchall() == right_rows
+
+    class SyntheticExecutor:
+        async def execute(self, request):
+            cursor = connection.execute(request.sql)
+            rows = cursor.fetchall()
+            columns = tuple(Column(name=column[0], database_type="integer") for column in cursor.description)
+            return SqlOutcome(status=ExecutionStatus.SUCCESS, result=QueryResult(columns=columns,
+                rows=tuple(tuple(encode_value(value) for value in row) for row in rows),
+                row_count=len(rows), is_complete=True))
+
+    revise = Validation(verdict="REVISE", reason=requirement, evidence=f"SQL: {bad}",
+        correction=f"Change SQL to {requirement}", missing_knowledge=(), requirements=(
+            {"requirement": requirement, "status": "CONTRADICTED", "evidence": f"SQL: {bad}"},
+            {"requirement": "preserve the requested scope", "status": "SUPPORTED", "evidence": "fixture"}))
+    accepted = assessment().model_copy(update={"requirements": tuple(
+        r.model_copy(update={"status": RequirementStatus.SUPPORTED, "evidence": f"SQL: {good}"})
+        for r in revise.requirements)})
+    board, planner, _, validator, _ = run([bad, good], [revise, accepted], executor=SyntheticExecutor())
+    assert board.stage == "validated" and board.corrections_used == 1
+    assert planner.requests[1]["previous_validation"]["requirements"][1]["requirement"] == "preserve the requested scope"
+    assert validator.requests[1]["sql"] == good
+    connection.close()
+
+
+def test_empty_complete_result_can_be_accepted_when_semantics_are_supported():
+    board, _, _, validator, _ = run(["SELECT 1 WHERE false"], [assessment()])
+    assert board.stage == "validated"
+    assert validator.requests[0]["execution"]["result"]["rows"] == []
+    assert validator.requests[0]["execution"]["result"]["is_complete"]
+
+
+@pytest.mark.parametrize("ambiguous", [True, False])
+def test_planner_receives_selected_mapping_and_confirmed_scope(ambiguous):
+    class MappingRetriever:
+        async def retrieve(self, request):
+            return RetrievalResult(items=(KnowledgeItem(knowledge_id="synthetic-map", rank=1,
+                provenance="fixture", content="A means active; I means inactive"),))
+
+    class ScriptedPlanner:
+        async def run(self, request):
+            assert "A means active" in str(request["knowledge"])
+            assert request["history"][0]["reply"] == "Only active members"
+            if ambiguous:
+                return Plan(decision="CLARIFY", sql=None, reason="Which time period should be used?")
+            return Plan(decision="PROCEED", sql="SELECT 1 WHERE 'A' = 'A'", reason="mapped")
+
+    ctx, store = context(), MemoryStore()
+    ctx = ctx.model_copy(update={"original_question": "Show members in the period",
+        "interactions": (Interaction(clarification="Which members?", reply="Only active members"),)})
+    validator = Validator([assessment()])
+    board = asyncio.run(ProposedOrchestrator(Interpreter(), ScriptedPlanner(), MappingRetriever(), Executor(),
+        EvidenceRecorder(store, ctx.run_id), store, "schema", validator=validator).run(ctx))
+    if ambiguous:
+        assert board.stage == "clarify" and not board.sql_candidates and not validator.requests
+    else:
+        assert board.stage == "validated"
+        assert validator.requests[0]["history"][0]["reply"] == "Only active members"
 
 
 @pytest.mark.parametrize("bad,good,requirement,evidence", [
