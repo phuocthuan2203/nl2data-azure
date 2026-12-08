@@ -1,6 +1,6 @@
 # Projection và Azure AI Search
 
-Projection `app.knowledge.documents.projection.project()` kiểm hash các file release và physical schema theo manifest, rồi tạo 79 tài liệu theo K-ID. Mỗi tài liệu chứa phát biểu, grounding, điều kiện, quyền sử dụng và nội dung prerequisite trực tiếp cùng vai trò; provenance được giữ riêng. Đây là projection tĩnh, không duyệt graph khi truy xuất. Các bản ghi exclusions và dispositions không trở thành facts; structural schema đầy đủ được cấp riêng cho engine từ catalog. Target của shared contract là `financial`, còn dataset ID trong manifest là `bird_minidev_financial`.
+Projection `app.knowledge.documents.projection.project()` kiểm hash các file release và physical schema theo manifest, rồi tạo 79 tài liệu theo K-ID. Mỗi tài liệu chứa phát biểu, grounding, điều kiện, quyền sử dụng và closure prerequisite cùng vai trò; prerequisite lặp được thay bằng tham chiếu tới bản đầy đủ đã xuất hiện trong context. Provenance được giữ riêng. Đây là projection tĩnh, không duyệt graph khi truy xuất. Các bản ghi exclusions và dispositions không trở thành facts; structural schema đầy đủ được cấp riêng cho engine từ catalog. Target của shared contract là `financial`, còn dataset ID trong manifest là `bird_minidev_financial`.
 
 `AzureSearchRetriever` thực hiện `Retriever` với transport và `Embedder` được cấp từ bên ngoài. Cần tạo instance theo run vì `RetrievalRequest` chưa có `run_id`; caller cấp bộ đếm token phù hợp với model. Mặc định dùng hybrid native RRF, 50 vector candidates, model `text-embedding-3-small` và 1536 chiều; `max_items` và `token_budget` đến từ request. Có thể chọn `lexical` hoặc `vector` qua cấu hình. Adapter trả nội dung, rank, score, provenance và dependency ID; không tự tạo graph hoặc cung cấp structural schema. Phải ghi usage từ WP-02 tại adapter embedding; không coi điểm RRF của các query khác nhau là cùng một thang.
 
@@ -17,6 +17,8 @@ uv run python -m app.integrations.search.tool upload /tmp/knowledge-vectors.json
 ```
 
 `knowledge-vectors.json` là object ánh xạ K-ID sang vector 1536 số, được tạo bằng cùng model từ WP-02. `embed_documents` dùng `Embedder` contract để tạo mapping và trả usage, nhưng WP-02 chưa tích hợp. `upload` kiểm tra đúng tập ID, chiều và giá trị hữu hạn. Payload gồm tài liệu và embedding nên chỉ lưu ở vị trí phù hợp với quyền truy cập.
+
+Thay đổi closure cần cập nhật 12 document K060, K072, K073, K077, K097, K101, K102, K103, K105, K106, K107 và K108. Trước khi chuyển runtime sang projection mới, tạo embedding từ chính content mới cho 12 document này; chỉ tái sử dụng 67 vector còn lại nếu xác minh content byte-for-byte và nguồn model. Chuẩn bị mapping đủ 79 ID, chạy ba lệnh offline ở trên và kiểm tra payload. Sau khi owner cấp quyền và chi phí, nạp vào index thay thế bằng các lệnh ở phần dưới, kiểm tra từng upload và readback đủ 79 document, kiểm tra hybrid query rồi mới đổi cấu hình runtime theo quy trình được duyệt. Không chạy `app.integrations.search.live` để ghi đè: công cụ đó chủ ý từ chối document hiện hữu không khớp. Các bước embedding, upload, chuyển cấu hình và restart chưa được thực hiện.
 
 ## Sau khi được owner cho phép
 

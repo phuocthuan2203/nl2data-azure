@@ -4,4 +4,6 @@
 
 Thuật toán, giới hạn và ngữ nghĩa ngân sách được mô tả trong [DEC-01 và DEC-02](../../../docs/00-project-design.md). Evidence ghi seed, đường đi, coverage và quyết định chọn/loại từng nhóm. Closure bảo toàn mọi dependency canonical khi vai trò không cho phép chứng minh cạnh là tùy chọn; nhóm vượt giới hạn bị loại nguyên vẹn. Lịch sử vẫn được giữ theo target và release.
 
+Mặc định lấy tối đa năm seed mỗi need và mười hai seed tổng cộng theo vòng xen kẽ. Hub vượt giới hạn không được mở reverse mapping, nhưng vẫn được duyệt các FK trong giới hạn. Seed hoặc candidate không đồng nghĩa với knowledge đã chọn hay model đã nhận; chỉ context đã chọn được chuyển tiếp. Giới hạn có thể làm một số need không có seed hoặc group không vừa; không coi retrieval thành công là coverage đã được chứng minh.
+
 Fixture không chứng minh chất lượng retrieval trên tập development hay Azure live. Cần owner cấp E3/E4, quyền và chi phí trước khi chạy Search/Gremlin thực; kiểm KT-03–07 và đánh giá độc lập theo kế hoạch. Dependency Gremlin và giới hạn driver được ghi tại [hướng dẫn adapter](../../integrations/gremlin/README.md).

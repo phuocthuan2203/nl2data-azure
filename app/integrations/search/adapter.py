@@ -1,5 +1,6 @@
 """Azure AI Search request construction and shared retrieval adapter."""
 
+import json
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -50,6 +51,60 @@ def query_text(request: RetrievalRequest) -> str:
     for interaction in request.history:
         parts.extend((f"Clarification: {interaction.clarification}", f"Reply: {interaction.reply}"))
     return "\n".join(parts)
+
+
+def compact_repeated_prerequisites(item, selected):
+    """Reference an identical prerequisite already present in earlier context."""
+    seen = {}
+
+    def collect(dependencies):
+        if not isinstance(dependencies, list):
+            return
+        for dep in dependencies:
+            if not isinstance(dep, dict) or "statement" not in dep or "knowledge_id" not in dep:
+                continue
+            seen.setdefault(dep["knowledge_id"], []).append({k: v for k, v in dep.items() if k != "role"})
+            collect(dep.get("dependencies"))
+
+    for previous in selected:
+        try:
+            content = json.loads(previous.content)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(content, dict):
+            collect(content.get("dependencies"))
+    if not seen:
+        return item
+    try:
+        content = json.loads(item.content)
+    except (TypeError, ValueError):
+        return item
+    if not isinstance(content, dict) or not isinstance(content.get("dependencies"), list):
+        return item
+
+    def compact(dependencies):
+        result = []
+        for dep in dependencies:
+            if not isinstance(dep, dict):
+                result.append(dep)
+                continue
+            fact = {k: v for k, v in dep.items() if k != "role"}
+            if "role" in dep and fact in seen.get(dep.get("knowledge_id"), []):
+                result.append({"knowledge_id": dep["knowledge_id"], "role": dep["role"],
+                               "reference": "previously_included_prerequisite"})
+            else:
+                dep = dict(dep)
+                if isinstance(dep.get("dependencies"), list):
+                    dep["dependencies"] = compact(dep["dependencies"])
+                result.append(dep)
+        return result
+
+    updated = compact(content["dependencies"])
+    if updated == content["dependencies"]:
+        return item
+    content["dependencies"] = updated
+    return item.model_copy(update={"content": json.dumps(content, ensure_ascii=False,
+                                                          sort_keys=True, separators=(",", ":"))})
 
 
 def build_request(request: RetrievalRequest, mode: str, config: SearchConfig, vector=None) -> dict:
@@ -150,13 +205,15 @@ class AzureSearchRetriever:
                 relationships=tuple(Relationship(source_id=row["id"], relation="depends_on",
                                                  target_id=dep) for dep in dependencies),
             )
+            item = compact_repeated_prerequisites(item, items)
             if knowledge_tokens((*items, item), self.count_tokens) > request.token_budget:
                 limits.append("token_budget")
-                break
+                limits.append(f"token_budget:{item.knowledge_id}")
+                continue
             items.append(item)
         if knowledge_tokens(items, self.count_tokens) > request.token_budget:
             raise ValueError("Empty knowledge payload exceeds token budget")
-        return RetrievalResult(items=tuple(items), queries=(query,), limits_reached=tuple(limits))
+        return RetrievalResult(items=tuple(items), queries=(query,), limits_reached=tuple(dict.fromkeys(limits)))
 
 
 class EvidenceSearchRetriever:

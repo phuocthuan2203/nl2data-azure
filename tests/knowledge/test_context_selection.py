@@ -111,13 +111,18 @@ def test_both_engines_render_and_enforce_the_same_payload():
     from app.engines.proposed.models import IntentAssessment, Plan
     from app.engines.proposed.orchestrator import ProposedOrchestrator
     from app.observability.recorder import EvidenceRecorder
+    from app.knowledge.context import default_count_tokens
 
-    item = KnowledgeItem(knowledge_id="X", content="meaning", rank=1, provenance="source")
+    from app.knowledge.documents.projection import project as documents
+
+    canonical = next(doc for doc in documents() if doc["id"] == "K011")
+    item = KnowledgeItem(knowledge_id="K011", content=canonical["content"], rank=1,
+                         provenance=canonical["provenance"])
     class Store:
         async def save_span(self, span):
             pass
     class Retriever:
-        count_tokens = staticmethod(len)
+        count_tokens = staticmethod(default_count_tokens)
         async def retrieve(self, value):
             return RetrievalResult(items=(item, item), queries=("not knowledge",),
                                    limits_reached=("coverage_unverified",))
@@ -149,10 +154,15 @@ def test_both_engines_render_and_enforce_the_same_payload():
         baseline_items = baseline_model.payload["business_knowledge"]
         proposed_items = planner.payload["knowledge"]["items"]
         assert baseline_items == proposed_items == knowledge_payload((item,))
-        assert len(json.dumps(baseline_items, ensure_ascii=False)) == knowledge_tokens((item, item), len)
+        for payload in (baseline_items, proposed_items):
+            content = json.loads(payload[0]["content"])
+            assert content["physical_grounding"]["encoded_values"]
+            assert "PREVOD Z UCTU" in content["statement"]
+            assert "scope" in content and "usage_conditions" in content
+        assert default_count_tokens(json.dumps(baseline_items, ensure_ascii=False)) == knowledge_tokens((item, item), default_count_tokens)
         assert planner.payload["knowledge"]["queries"] == ["not knowledge"]
         limited = ProposedOrchestrator(Interpreter(), Planner(), Retriever(), None,
-            EvidenceRecorder(store, context.run_id), store, "schema", token_budget=knowledge_tokens((item,), len) - 1)
+            EvidenceRecorder(store, context.run_id), store, "schema", token_budget=knowledge_tokens((item,), default_count_tokens) - 1)
         assert (await limited.run(context.model_copy(update={"engine": "proposed"}))).stage == "failed:retrieval"
     asyncio.run(run())
 
@@ -172,4 +182,100 @@ def test_distinct_need_queries_and_equal_rank_tie_break_by_id():
         assert chosen.index("B") < chosen.index("C")
         assert len(result.seed_evidence) == 2
         assert all("show facts" in item["queries"][0] for item in result.seed_evidence)
+    asyncio.run(run())
+
+
+def test_search_candidate_pool_exposes_later_relevant_seeds_and_controls():
+    from app.knowledge.context import default_count_tokens, knowledge_payload
+
+    class RankedSearch:
+        def __init__(self, ids):
+            self.ids = ids
+        async def retrieve(self, value):
+            items = tuple(KnowledgeItem(knowledge_id=key, content='seed', provenance='fixture', rank=i)
+                          for i, key in enumerate(self.ids[:value.max_items], 1))
+            return RetrievalResult(items=items)
+
+    async def run():
+        graph = MemoryGraph(project())
+        scenarios = [
+            ('Display each demographic region of districts', ['K034', 'K035', 'K105', 'K037', 'K023'], {'K037'}),
+            ('Count accounts with insurance payment instructions', ['K101', 'K107', 'K103', 'K008', 'K093'], {'K008', 'K093'}),
+            ('Describe repayment status of loans', ['K007', 'K051', 'K106'], {'K007'}),
+            ('Describe incoming transaction operation', ['K011', 'K012', 'K076'], {'K011'}),
+        ]
+        for question, seeds, expected in scenarios:
+            retriever = GraphRetriever(RankedSearch(seeds), graph, default_count_tokens)
+            result = await retriever.retrieve_detailed(request(question, (question,)))
+            payload = knowledge_payload(result.result.items)
+            assert expected <= {item['knowledge_id'] for item in payload}
+            assert result.tokens <= 4000
+            again = await retriever.retrieve_detailed(request(question, (question,)))
+            assert result == again
+            for item in payload:
+                body = json.loads(item['content'])
+                assert 'physical_grounding' in body and 'scope' in body and 'usage_conditions' in body
+        incoming = await GraphRetriever(RankedSearch(['K011']), graph, default_count_tokens).retrieve_detailed(
+            request('Describe incoming transaction operation'))
+        serialized = json.dumps(knowledge_payload(incoming.result.items), ensure_ascii=False)
+        assert 'PREVOD Z UCTU' in serialized and 'PREVOD NA UCET' in serialized
+        status = await GraphRetriever(RankedSearch(['K007']), graph, default_count_tokens).retrieve_detailed(
+            request('Describe repayment status'))
+        body = json.loads(status.result.items[0].content)
+        assert body['physical_grounding']['encoded_values'] and body['scope'] is not None
+    asyncio.run(run())
+
+
+def test_graph_selected_canonical_facts_reach_planner_and_validator():
+    from uuid import uuid4
+    from app.contracts.models import ExecutionProfile, RunContext, SqlOutcome, ExecutionStatus, QueryResult
+    from app.engines.proposed.models import DIMENSIONS, IntentAssessment, Plan, Validation
+    from app.engines.proposed.orchestrator import ProposedOrchestrator
+    from app.knowledge.context import default_count_tokens
+    from app.observability.recorder import EvidenceRecorder
+
+    class Store:
+        async def save_span(self, span):
+            pass
+        async def save_result(self, record, **kwargs):
+            pass
+    class Interpreter:
+        async def run(self, request):
+            return IntentAssessment(decision='PROCEED', intent='incoming operations',
+                                    knowledge_needs=('incoming operation',), reason='fixture')
+    class Planner:
+        async def run(self, request):
+            self.request = request
+            return Plan(decision='PROCEED', sql='SELECT 1', reason='fixture')
+    class Executor:
+        async def execute(self, request):
+            return SqlOutcome(status=ExecutionStatus.SUCCESS,
+                              result=QueryResult(columns=(), rows=(), row_count=0, is_complete=True))
+    class Validator:
+        async def run(self, request):
+            self.request = request
+            return Validation(dimension_assessments=tuple({'dimension': d, 'applicability': 'APPLICABLE',
+                'evidence': 'fixture'} for d in DIMENSIONS), verdict='ACCEPT', reason='fixture',
+                evidence='fixture', correction=None, missing_knowledge=(),
+                requirements=({'requirement': 'incoming operation', 'status': 'SUPPORTED', 'evidence': 'fixture'},))
+    async def run():
+        profile = ExecutionProfile(name='test', version='1', model='fixture', max_clarification_turns=0,
+            max_correction_attempts=0, sql_timeout_seconds=1, processing_timeout_seconds=10,
+            knowledge_version='i1-financial-v1', data_version='v1', prompt_version='v1')
+        ctx = RunContext(run_id=uuid4(), owner_id='owner', engine='proposed', target='financial',
+                         original_question='Describe incoming operation', profile=profile)
+        store, planner, validator = Store(), Planner(), Validator()
+        graph = GraphRetriever(Search(['K011']), MemoryGraph(project()), default_count_tokens)
+        board = await ProposedOrchestrator(Interpreter(), planner, graph, Executor(),
+            EvidenceRecorder(store, ctx.run_id), store, 'schema', validator=validator).run(ctx)
+        assert board.stage == 'validated'
+        for consumer in (planner, validator):
+            selected = consumer.request['knowledge']['items']
+            body = json.loads(next(item['content'] for item in selected if item['knowledge_id'] == 'K011'))
+            canonical = next(v for v in project()['vertices'] if v['label'] == 'KnowledgeUnit'
+                             and v['properties']['knowledge_id'] == 'K011')['properties']['content']
+            assert body['statement'] == canonical['statement']
+            assert body['physical_grounding'] == canonical['physical_grounding']
+            assert body['scope'] == canonical['scope']
+            assert body['usage_conditions'] == canonical['usage_conditions']
     asyncio.run(run())

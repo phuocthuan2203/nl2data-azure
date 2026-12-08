@@ -81,8 +81,10 @@ def test_district_paths_keep_physical_direction_and_control_hubs():
         assert "account_district_id_fkey" in constraints
         assert "client_district_id_fkey" in constraints
         for step in references:
-            assert step["source"].endswith(f'{step["constraint"]["table_name"]}.district_id')
-            assert step["target"].endswith("district.district_id")
+            constraint = step["constraint"]
+            position = step["position"] - 1
+            assert step["source"].endswith(f'{constraint["table_name"]}.{constraint["columns"][position]}')
+            assert step["target"].endswith(f'{constraint["referenced_table"]}.{constraint["referenced_columns"][position]}')
             assert step["position"] == 1
         assert "shared_column_hub:public.district.district_id" in result.result.limits_reached
         assert not any(step.get("reason") == "query_term_overlap_candidate" and step["target"].endswith("district.district_id") for path in result.paths for step in path["path"])
@@ -265,4 +267,21 @@ def test_history_and_evidence_wrapper_work_together():
         assert "K015" in {item.knowledge_id for item in history.active.items}
         assert len([span for span in persistence.spans if span.status == "success"]) == 2
         assert any(entry["need"] == "history_reuse" for entry in persistence.spans[-1].events[0].payload["seed_evidence"])
+    asyncio.run(run())
+
+
+def test_many_needs_are_round_robin_bounded_and_report_seed_limit():
+    class PerNeedSearch:
+        async def retrieve(self, value):
+            number = int(value.question.rsplit('need-', 1)[1])
+            keys = [f'K{key:03}' for key in range(1 + number * 5, 6 + number * 5)]
+            return RetrievalResult(items=tuple(KnowledgeItem(knowledge_id=k, content='seed',
+                rank=i, provenance='fixture') for i, k in enumerate(keys[:value.max_items], 1)))
+    async def run():
+        retriever = GraphRetriever(PerNeedSearch(), MemoryGraph(project()), lambda _: 1)
+        needs = tuple(f'need-{i}' for i in range(4))
+        result = await retriever.retrieve_detailed(request(needs=needs))
+        assert all(len(row['selected_seeds']) == 3 for row in result.seed_evidence)
+        assert 'total_seeds' in result.result.limits_reached
+        assert result == await retriever.retrieve_detailed(request(needs=needs))
     asyncio.run(run())

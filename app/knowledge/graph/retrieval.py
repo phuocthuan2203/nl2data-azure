@@ -17,7 +17,7 @@ def _json(value):
 
 @dataclass(frozen=True)
 class RetrievalConfig:
-    seeds_per_need: int = 3
+    seeds_per_need: int = 5
     total_seeds: int = 12
     depth: int = 2
     candidates: int = 60
@@ -244,7 +244,7 @@ class GraphRetriever:
                     reverse, more = await traverse(column, "USES_COLUMN", "in", cfg.hub_limit)
                     if more:
                         limits.append(f"shared_column_hub:{name}")
-                        continue
+                        reverse = []
                     for direction in ("out", "in"):
                         references, more = await traverse(column, "REFERENCES", direction, cfg.edges_per_node)
                         if more:

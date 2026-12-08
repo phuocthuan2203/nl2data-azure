@@ -56,20 +56,37 @@ def project(release_dir: Path = CANONICAL, schema_path: Path | None = None) -> l
             or not set(dependencies) <= by_id.keys()
         ):
             raise ValueError(f"Invalid dependencies: {row['knowledge_id']}")
-        # Include the prerequisite's approved content in the selected document itself;
-        # this is a one-hop projection, not runtime graph traversal.
-        prerequisite = [
-            {
+        # Inline the complete directed closure: the search adapter does not
+        # traverse the graph and every selected document must stand alone.
+        included = set()
+
+        def prerequisite_for(parent, dep, visiting):
+            if dep in visiting:
+                raise ValueError(f"Cycle in dependencies: {dep}")
+            if dep in included:
+                return {"knowledge_id": dep, "role": parent["dependency_roles"][dep],
+                        "reference": "previously_included_prerequisite"}
+            included.add(dep)
+            source = by_id[dep]
+            nested = source["knowledge_dependencies"]
+            if set(nested) != set(source["dependency_roles"]) or not set(nested) <= by_id.keys():
+                raise ValueError(f"Invalid dependencies: {dep}")
+            value = {
                 "knowledge_id": dep,
-                "role": row["dependency_roles"][dep],
-                "statement": by_id[dep]["validated_statement"],
-                "physical_grounding": by_id[dep]["physical_grounding"],
-                "scope": by_id[dep]["applicable_conditions_and_scope"],
-                "permitted_usage": by_id[dep]["permitted_usage"],
-                "usage_conditions": by_id[dep]["usage_conditions"],
+                "role": parent["dependency_roles"][dep],
+                "statement": source["validated_statement"],
+                "physical_grounding": source["physical_grounding"],
+                "scope": source["applicable_conditions_and_scope"],
+                "permitted_usage": source["permitted_usage"],
+                "usage_conditions": source["usage_conditions"],
             }
-            for dep in dependencies
-        ]
+            if nested:
+                value["dependencies"] = [
+                    prerequisite_for(source, child, visiting | {dep}) for child in nested
+                ]
+            return value
+
+        prerequisite = [prerequisite_for(row, dep, {row["knowledge_id"]}) for dep in dependencies]
         content = _json(
             {
                 "statement": row["validated_statement"],

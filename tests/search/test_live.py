@@ -39,8 +39,8 @@ def test_pacing_and_retry_headers():
 def test_token_estimate_preserves_complete_document():
     encoding = tiktoken.encoding_for_model("text-embedding-3-small")
     doc = next(d for d in project() if d["id"] == "K105")
-    assert len(encoding.encode(doc["content"])) == 5493
-    assert estimate_tokens(doc["content"], encoding) == 6624
+    assert len(encoding.encode(doc["content"])) == 5863
+    assert estimate_tokens(doc["content"], encoding) == 7071
 
 
 def test_budget_records_attempt_before_request_and_persists_failure(tmp_path):

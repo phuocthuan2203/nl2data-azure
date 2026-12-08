@@ -106,7 +106,7 @@ def test_retrieval_fails_closed_and_enforces_budget():
     with pytest.raises(ValueError, match="Malformed"):
         asyncio.run(run([{**row, "dependency_ids": None}]))
     result = asyncio.run(run([row], lambda text: 1 if text == "[]" else 4001))
-    assert not result.items and result.limits_reached == ("token_budget",)
+    assert not result.items and result.limits_reached == ("token_budget", f"token_budget:{row['id']}")
 
 
 def test_upload_and_readback_verification():
@@ -165,3 +165,57 @@ def test_document_embedding_uses_shared_contract_and_preserves_usage():
     vectors, usage = asyncio.run(embed_documents(docs, embedder, run_id, dimensions=3))
     assert vectors == {docs[0]["id"]: [0.1, 0.2, 0.3]}
     assert embedder.request.texts == (docs[0]["content"],) and usage.run_id == run_id
+
+
+def test_oversized_first_result_does_not_hide_later_ranked_candidate():
+    docs = {doc['id']: doc for doc in project()}
+    rows = [{**docs[key], 'embedding_model': 'text-embedding-3-small'} for key in ('K105', 'K011')]
+    from app.knowledge.context import default_count_tokens
+    retriever = AzureSearchRetriever(Transport(rows), Embedder(), uuid4(), default_count_tokens,
+                                     SearchConfig(dimensions=3))
+    result = asyncio.run(retriever.retrieve(request()))
+    assert [item.knowledge_id for item in result.items] == ['K011']
+    assert result.items[0].rank == 2
+    assert 'token_budget' in result.limits_reached
+
+
+def test_repeated_prerequisite_is_referenced_without_losing_definition():
+    from app.knowledge.context import default_count_tokens, knowledge_tokens
+    docs = {doc['id']: doc for doc in project()}
+    rows = [{**docs[key], 'embedding_model': 'text-embedding-3-small'} for key in ('K015', 'K023')]
+    retriever = AzureSearchRetriever(Transport(rows), Embedder(), uuid4(), default_count_tokens,
+                                     SearchConfig(dimensions=3))
+    result = asyncio.run(retriever.retrieve(request()))
+    assert [item.knowledge_id for item in result.items] == ['K015', 'K023']
+    first, second = [json.loads(item.content) for item in result.items]
+    complete = next(dep for dep in first['dependencies'] if dep['knowledge_id'] == 'K044')
+    reference = next(dep for dep in second['dependencies'] if dep['knowledge_id'] == 'K044')
+    assert complete['statement'] and complete['physical_grounding'] and 'scope' in complete
+    assert reference['reference'] == 'previously_included_prerequisite'
+    assert reference['role'] == complete['role']
+    full_second = result.items[1].model_copy(update={'content': docs['K023']['content']})
+    assert knowledge_tokens(result.items, default_count_tokens) < knowledge_tokens((result.items[0], full_second), default_count_tokens)
+
+
+def test_prerequisite_compaction_requires_identical_earlier_selected_content():
+    from app.knowledge.context import default_count_tokens
+    from app.integrations.search.adapter import compact_repeated_prerequisites
+    from app.contracts.models import KnowledgeItem
+    docs = {doc['id']: doc for doc in project()}
+    def item(key):
+        return KnowledgeItem(knowledge_id=key, content=docs[key]['content'], rank=1, provenance='fixture')
+    first, second = item('K015'), item('K023')
+    altered = json.loads(first.content)
+    altered['dependencies'][0]['statement'] += ' changed'
+    conflicting = first.model_copy(update={'content': json.dumps(altered)})
+    assert compact_repeated_prerequisites(second, [conflicting]).content == second.content
+    assert compact_repeated_prerequisites(second, []).content == second.content
+    reversed_result = compact_repeated_prerequisites(first, [second])
+    reference = json.loads(reversed_result.content)['dependencies'][0]
+    assert reference['reference'] == 'previously_included_prerequisite'
+    rows = [{**docs[key], 'embedding_model': 'text-embedding-3-small'} for key in ('K105', 'K023')]
+    result = asyncio.run(AzureSearchRetriever(Transport(rows), Embedder(), uuid4(), default_count_tokens,
+                                               SearchConfig(dimensions=3)).retrieve(request()))
+    assert [x.knowledge_id for x in result.items] == ['K023']
+    assert 'statement' in json.loads(result.items[0].content)['dependencies'][0]
+    assert 'token_budget:K105' in result.limits_reached
