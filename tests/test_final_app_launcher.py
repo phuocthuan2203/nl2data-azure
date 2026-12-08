@@ -32,3 +32,13 @@ def test_private_root_and_symlink_are_rejected(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         module.safe_path(alias / 'sentinel', kind='source')
     assert module.safe_path(tmp_path, kind='source') == tmp_path
+
+
+def test_probe_output_requires_private_directory(tmp_path):
+    module = launcher()
+    output = tmp_path / 'results'
+    output.mkdir(mode=0o700)
+    assert module.probe_output_dir(output) == output
+    output.chmod(0o755)
+    with pytest.raises(ValueError):
+        module.probe_output_dir(output)

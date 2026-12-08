@@ -24,6 +24,14 @@ def parents_for(path):
     return list(reversed(list(path.parent.parents))) + [path.parent]
 
 
+def probe_output_dir(path):
+    output = safe_path(path, kind='probe output')
+    if (not output.is_dir() or Path('/tmp') not in output.parents
+            or output.stat().st_uid != os.getuid() or output.stat().st_mode & 0o077):
+        raise ValueError('Probe output must be an owner-private directory under /tmp')
+    return output
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--runtime-pid', required=True, type=int,
@@ -32,7 +40,12 @@ def main():
     parser.add_argument('--venv', required=True, help='Existing application virtualenv')
     parser.add_argument('--azure-config', help='Host path to the existing app Azure CLI configuration')
     parser.add_argument('--pgpass', help='Host path to the existing PostgreSQL password file')
+    parser.add_argument('--probe', choices=('http', 'validator'), help='Run an owner-authorized probe')
+    parser.add_argument('--output-dir', help='Owner-created private directory under /tmp for probe evidence')
+    parser.add_argument('--dry-run', action='store_true', help='List probe scope without calling services')
     args = parser.parse_args()
+    if args.dry_run and not args.probe:
+        raise SystemExit('Dry run is only available for probes')
     pid_dir = Path('/proc') / str(args.runtime_pid)
     command = pid_dir.joinpath('cmdline').read_bytes().split(b'\0')
     if not any(b'app.main:create_app' in item for item in command):
@@ -86,13 +99,29 @@ def main():
         env['PGPASSFILE'] = '/runtime/pgpass'
     env.update(HOME='/runtime/home', AZURE_CONFIG_DIR='/runtime/azure', PATH='/usr/bin:/bin',
                LANG=runtime.get('LANG', 'C.UTF-8'), PYTHONDONTWRITEBYTECODE='1')
-    argv.extend(('--chdir', '/app', '--', '/venv/bin/python', '-m', 'uvicorn',
-                 'app.main:create_app', '--factory', '--host', '127.0.0.1', '--port', '18710'))
+    if args.probe:
+        if not args.output_dir:
+            raise SystemExit('Probe output directory is required')
+        output = probe_output_dir(args.output_dir)
+        argv.extend(('--bind', str(output), '/runtime/output'))
+    argv.extend(('--chdir', '/app', '--', '/venv/bin/python'))
+    if args.probe == 'http':
+        argv.extend(('tools/round2/probe.py', '--suite', 'final', '--profile', 'evaluation',
+                     '--output', '/runtime/output/http.json'))
+    elif args.probe == 'validator':
+        argv.extend(('tools/round2/validator_probe.py', '--output',
+                     '/runtime/output/validator.json'))
+    else:
+        argv.extend(('-m', 'uvicorn', 'app.main:create_app', '--factory',
+                     '--host', '127.0.0.1', '--port', '18710'))
+    if args.probe and not args.dry_run:
+        argv.append('--execute')
     if not all(os.isatty(fd) for fd in (0, 1, 2)):
         raise SystemExit('An owner-operated terminal is required')
-    input('Runtime configuration captured in memory. Stop the existing application, then press Enter: ')
-    if pid_dir.exists():
-        raise SystemExit('Previous process still exists; refusing to start a second Run Manager')
+    if not args.probe:
+        input('Runtime configuration captured in memory. Stop the existing application, then press Enter: ')
+        if pid_dir.exists():
+            raise SystemExit('Previous process still exists; refusing to start a second Run Manager')
     resource_limit = resource.getrlimit(resource.RLIMIT_NOFILE)[0]
     if resource_limit == resource.RLIM_INFINITY:
         resource_limit = 1_048_576

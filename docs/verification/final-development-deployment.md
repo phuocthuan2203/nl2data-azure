@@ -54,9 +54,13 @@ Suite `final` có tối đa 12 initial runs và hai continuations, cùng tối �
 cd ~/development/nl2data-azure
 umask 077
 PROBE_DIR=$(mktemp -d /tmp/nl2data-final-probes.XXXXXXXX)
-curl -fsS http://127.0.0.1:18710/ >/dev/null
-uv run --locked python tools/round2/probe.py --execute --suite final --profile evaluation --output "$PROBE_DIR/http.json"
-uv run --locked python tools/round2/validator_probe.py --execute --output "$PROBE_DIR/validator.json"
+# APP_PID là PID Uvicorn đã triển khai; APP_AZURE_CONFIG và APP_PGPASS là host paths.
+.venv/bin/python scripts/final_app_launcher.py --runtime-pid "$APP_PID" \
+  --source "$FINAL_DIR" --venv "$APP_VENV" --azure-config "$APP_AZURE_CONFIG" \
+  --pgpass "$APP_PGPASS" --probe http --output-dir "$PROBE_DIR"
+.venv/bin/python scripts/final_app_launcher.py --runtime-pid "$APP_PID" \
+  --source "$FINAL_DIR" --venv "$APP_VENV" --azure-config "$APP_AZURE_CONFIG" \
+  --pgpass "$APP_PGPASS" --probe validator --output-dir "$PROBE_DIR"
 ```
 
-Oracle synthetic độc lập, không coi Validator ACCEPT là oracle; kiểm clarification, continuation, mapping và dependency context, selected/delivered, output type, false reject, empty results và correction có phát sinh. Suite bao gồm control, date type, clarification hai lượt, peer exclusion, đếm nhóm lặp và mapping standing order. Oracle date-type của suite cuối dùng cả ngoại lệ snapshot K002; oracle lịch sử Round 2 chỉ dùng VYDAJ nên không đủ làm căn cứ kết luận rows sai. Oracle nhóm lặp hiện trả 0 rows trên snapshot: không coi probe này là kiểm chứng phân biệt hai phép đếm; dùng fixture synthetic có ít nhất ba dòng cùng nhóm để kiểm chứng. Kiểm riêng context retrieval, false rejection và correction thực tế khi không tự phát sinh trong probe. Giữ mọi failure, usage unknown và latency, không cherry-pick. Chỉ sau regression và live probes đạt, E0 thực hiện một Development Round 3 đủ 30 case cho mỗi engine theo điều kiện đã chấp nhận.
+Mỗi probe chạy trong namespace riêng theo cùng allowlist; E0/owner vẫn phải xác minh process helper thực tế và không có broker cùng UID trước khi dùng. Oracle synthetic độc lập, không coi Validator ACCEPT là oracle; kiểm clarification, continuation, mapping và dependency context, selected/delivered, output type, false reject, empty results và correction có phát sinh. Suite bao gồm control, date type, clarification hai lượt, peer exclusion, đếm nhóm lặp và mapping standing order. Oracle date-type của suite cuối dùng cả ngoại lệ snapshot K002; oracle lịch sử Round 2 chỉ dùng VYDAJ nên không đủ làm căn cứ kết luận rows sai. Oracle nhóm lặp hiện trả 0 rows trên snapshot: không coi probe này là kiểm chứng phân biệt hai phép đếm; dùng fixture synthetic có ít nhất ba dòng cùng nhóm để kiểm chứng. Kiểm riêng context retrieval, false rejection và correction thực tế khi không tự phát sinh trong probe. Giữ mọi failure, usage unknown và latency, không cherry-pick. Chỉ sau regression và live probes đạt, E0 thực hiện một Development Round 3 đủ 30 case cho mỗi engine theo điều kiện đã chấp nhận.
