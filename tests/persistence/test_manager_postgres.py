@@ -25,6 +25,21 @@ from app.contracts.typed_values import decode_value, encode_value
 from app.persistence.store import Store
 
 
+async def fixture_answer(store, context, message):
+    from app.contracts.models import Action, EngineResult, ResponseContent
+
+    result_id = uuid4()
+    query = QueryResult(columns=(Column(name="value", database_type="int4"),),
+                        rows=((encode_value(1),),), row_count=1, is_complete=True)
+    await store.save_result(ResultRecord(result_id=result_id, run_id=context.run_id,
+        candidate_id=uuid4(), sql="SELECT 1",
+        outcome=SqlOutcome(status=ExecutionStatus.SUCCESS, result=query),
+        is_final_candidate=True, is_selected=True, is_delivered=False))
+    return EngineResult(run_id=context.run_id, status=RunStatus.COMPLETED, action=Action.ANSWER,
+        response=ResponseContent(message=message, delivered_result_id=result_id),
+        result_reference=result_id)
+
+
 @pytest.mark.skipif(
     not os.environ.get("WP01_TEST_DATABASE_URL"), reason="PostgreSQL test URL required"
 )
@@ -75,22 +90,12 @@ def test_manager_lifecycle_and_concurrency():
                     await gate.wait()
                 finally:
                     self.active -= 1
-                return EngineResult(
-                    run_id=context.run_id,
-                    status=RunStatus.COMPLETED,
-                    action=Action.ANSWER,
-                    response=ResponseContent(message=context.original_question),
-                )
+                return await fixture_answer(store, context, context.original_question)
 
             async def resume(self, context):
                 assert context.interactions[0].reply == "reply"
                 assert context.engine_state_json == '{"step": "clarified"}'
-                return EngineResult(
-                    run_id=context.run_id,
-                    status=RunStatus.COMPLETED,
-                    action=Action.ANSWER,
-                    response=ResponseContent(message="done"),
-                )
+                return await fixture_answer(store, context, "done")
 
         fixture = Fixture()
         manager = RunManager(store, {"fixture": fixture}, {"test": profile}, queue_capacity=20)
@@ -200,12 +205,7 @@ def test_restart_and_failure():
                         outcome_reason="unresolved",
                         error=ErrorInfo(code="unresolved", message="no solution", stage="engine"),
                     )
-                return EngineResult(
-                    run_id=context.run_id,
-                    status=RunStatus.COMPLETED,
-                    action=Action.ANSWER,
-                    response=ResponseContent(message="done"),
-                )
+                return await fixture_answer(store, context, "done")
 
         fixture = Fixture()
         manager = RunManager(store, {"fixture": fixture}, {"test": profile}, concurrency=1)
@@ -298,12 +298,13 @@ def test_capacity_timeout_delivery_and_linkage():
                 if context.original_question == "timeout":
                     await asyncio.Event().wait()
                 if context.original_question == "invalid":
+                    missing_id = uuid4()
                     return EngineResult(
                         run_id=context.run_id,
                         status=RunStatus.COMPLETED,
                         action=Action.ANSWER,
-                        response=ResponseContent(message="done"),
-                        result_reference=uuid4(),
+                        response=ResponseContent(message="done", delivered_result_id=missing_id),
+                        result_reference=missing_id,
                     )
                 result_id = uuid4()
                 query = QueryResult(
@@ -412,7 +413,7 @@ def test_capacity_timeout_delivery_and_linkage():
 )
 def test_worker_failure_stops_admission_and_recovers_queued_work():
     from app.application.run_manager import RunManager
-    from app.contracts.models import Action, EngineResult, ResponseContent, StartRequest
+    from app.contracts.models import StartRequest
 
     url = os.environ["WP01_TEST_DATABASE_URL"]
     assert url.rsplit("/", 1)[-1] == "wp01_test"
@@ -439,12 +440,7 @@ def test_worker_failure_stops_admission_and_recovers_queued_work():
 
         class Fixture:
             async def start(self, context):
-                return EngineResult(
-                    run_id=context.run_id,
-                    status=RunStatus.COMPLETED,
-                    action=Action.ANSWER,
-                    response=ResponseContent(message="done"),
-                )
+                return await fixture_answer(store, context, "done")
 
             async def resume(self, context):
                 raise AssertionError("unexpected resume")
@@ -613,12 +609,7 @@ def test_cancelled_requests_finish_admission_after_commit():
             async def resume(self, context):
                 self.resumes += 1
                 assert context.interactions[0].reply == "reply"
-                return EngineResult(
-                    run_id=context.run_id,
-                    status=RunStatus.COMPLETED,
-                    action=Action.ANSWER,
-                    response=ResponseContent(message="done"),
-                )
+                return await fixture_answer(store, context, "done")
 
         fixture = Fixture()
         manager = RunManager(store, {"fixture": fixture}, {"test": profile}, concurrency=1)

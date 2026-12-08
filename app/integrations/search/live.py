@@ -30,12 +30,12 @@ from app.integrations.search.transport import AzureRestTransport
 from app.knowledge.documents.projection import project
 from app.observability.recorder import EvidenceRecorder
 
-INDEX = "nl2data-financial-v1"
-SEARCH = "https://azure-experiment-search.search.windows.net"
-OPENAI = "https://azure-experiment-ai.cognitiveservices.azure.com"
+INDEX = os.environ.get("AZURE_SEARCH_INDEX", "nl2data-financial-v1")
+SEARCH = os.environ.get("AZURE_SEARCH_ENDPOINT", "https://azure-experiment-search.search.windows.net").rstrip("/")
+OPENAI = os.environ.get("AZURE_OPENAI_ENDPOINT", "https://azure-experiment-ai.cognitiveservices.azure.com").rstrip("/")
 VERSION = "2025-09-01"
 MODEL = "text-embedding-3-small"
-STATE = Path(".agent/wp04-live-recovery.json")
+STATE = Path(os.environ.get("NL2DATA_SEARCH_LEDGER", ".agent/wp04-live-recovery.json"))
 LIMIT = 121
 
 
@@ -56,6 +56,8 @@ def read_state(path):
     state = json.loads(path.read_text())
     if state.get("version") != 1 or not isinstance(state.get("attempts"), list):
         raise ValueError("Invalid recovery ledger")
+    if state.get("index", "nl2data-financial-v1") != INDEX:
+        raise ValueError("Recovery ledger belongs to another index")
     if "chunks" in state and "vectors" not in state:
         # The initial recovery run saved only complete-document vectors.
         state["vectors"] = state.pop("chunks")
@@ -228,6 +230,7 @@ async def main():
     encoding = tiktoken.encoding_for_model(MODEL)
     ledger_existed = STATE.exists()
     state = read_state(STATE)
+    state["index"] = INDEX
     cred = AzureCliCredential()
     schema = request(cred, "GET", f"/indexes/{INDEX}")
     if not schema_matches(schema):

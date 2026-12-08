@@ -87,3 +87,15 @@ def test_persisted_retry_after_is_respected(tmp_path, monkeypatch):
         assert await wrapper.create(input=["test"]) == "ok"
     asyncio.run(run())
     assert waits == [10]
+
+
+def test_ledger_is_bound_to_index(tmp_path, monkeypatch):
+    import app.integrations.search.live as live
+
+    path = tmp_path / 'state.json'
+    write_state(path, {'version': 1, 'attempts': [], 'index': 'previous-index'})
+    monkeypatch.setattr(live, 'INDEX', 'new-index')
+    with pytest.raises(ValueError, match='another index'):
+        read_state(path)
+    write_state(path, {'version': 1, 'attempts': [], 'index': 'new-index'})
+    assert read_state(path)['index'] == 'new-index'

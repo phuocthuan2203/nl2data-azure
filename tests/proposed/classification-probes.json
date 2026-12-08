@@ -1,0 +1,100 @@
+[
+  {
+    "id": "direct-aggregation",
+    "setup": "The catalog contains parcels and their creation dates.",
+    "question": "How many parcels were created in 2023?",
+    "expected_initial": "ANSWER",
+    "check": "Count parcels in the specified year without adding a different cohort or filter."
+  },
+  {
+    "id": "optional-scope",
+    "setup": "The catalog contains parcel records across multiple depots.",
+    "question": "How many parcels are there?",
+    "expected_initial": "ANSWER",
+    "check": "Use the entire applicable population; do not ask for a depot or invent a date restriction."
+  },
+  {
+    "id": "retrievable-definition",
+    "setup": "A catalog definition specifies which statuses mean overdue; it is not initially supplied to the interpreter.",
+    "question": "How many parcels are overdue?",
+    "expected_initial": "ANSWER",
+    "check": "Retrieve the overdue definition; do not ask the user for a status code or assume it is missing."
+  },
+  {
+    "id": "ambiguous-entity",
+    "setup": "Shipments have both an origin depot and a destination depot; neither meaning is a catalog default.",
+    "question": "Count shipments by depot.",
+    "expected_initial": "CLARIFY",
+    "check": "Ask whether depot means origin or destination, not merely whether to filter to a depot.",
+    "continuation": {"reply": "Destination depot", "expected": "ANSWER", "check": "Count shipments by destination depot without adding restrictions."}
+  },
+  {
+    "id": "ambiguous-event-kind",
+    "setup": "Warehouse receipts may mean newly purchased items only or all incoming items including returns; the catalog does not choose a default.",
+    "question": "Count warehouse receipts last month.",
+    "expected_initial": "CLARIFY",
+    "check": "Ask whether receipts mean purchased items only or all incoming items, including returns.",
+    "continuation": {"reply": "All incoming items, including returns", "expected": "ANSWER", "check": "Count all incoming items for last month and retain the original time restriction."}
+  },
+  {
+    "id": "ambiguous-recorded-versus-actual",
+    "setup": "A catalog records planned deliveries but has no evidence that plans were executed; the user may mean plans or completed deliveries.",
+    "question": "How many scheduled deliveries were there last month?",
+    "expected_initial": "CLARIFY",
+    "check": "Distinguish planned deliveries from completed deliveries; do not silently equate a plan with execution or refuse an answerable interpretation.",
+    "continuation": {"reply": "Count the planned deliveries", "expected": "ANSWER", "check": "Count delivery plans for last month without claiming the deliveries occurred."}
+  },
+  {
+    "id": "ambiguous-cutoff",
+    "setup": "A reporting period has an official start date and end date, and no catalog default resolves whether 'by the period' means through its start or end.",
+    "question": "Count archived items as of the reporting period.",
+    "expected_initial": "CLARIFY",
+    "check": "Ask whether the cutoff is the period's start or its end; do not silently choose a broader interval.",
+    "continuation": {"reply": "Through the end of the period", "expected": "ANSWER", "check": "Preserve the archive population and the confirmed end-of-period cutoff."}
+  },
+  {
+    "id": "ambiguous-cohort",
+    "setup": "Members have registration dates and borrowings have issue dates; neither date is a catalog default.",
+    "question": "Count borrowings for 2022 members or activity by month.",
+    "expected_initial": "CLARIFY",
+    "check": "Distinguish a member-registration cohort from borrowing activity in 2022.",
+    "continuation": {"reply": "Members registered in 2022, all their borrowing activity", "expected": "ANSWER", "check": "Preserve the member-registration cohort and monthly borrowing measure."}
+  },
+  {
+    "id": "ambiguous-denominator",
+    "setup": "A library has active and closed memberships; no default denominator is defined.",
+    "question": "What fraction of memberships were renewed?",
+    "expected_initial": "CLARIFY",
+    "check": "Ask whether the denominator is all memberships or only closed memberships.",
+    "continuation": {"reply": "Only closed memberships", "expected": "ANSWER", "check": "Use renewed closed memberships as numerator and closed memberships as denominator."}
+  },
+  {
+    "id": "peer-continuation",
+    "setup": "A library has multiple branches and each branch has multiple members.",
+    "question": "For each member with more than five borrowings, compare their borrowing count with peers at their branch, excluding themselves from the peer average.",
+    "history": [{"clarification": "Should peers include all members at the same branch, including members with no borrowings?", "reply": "Yes, include all other members at the same branch."}],
+    "expected_initial": "ANSWER",
+    "check": "Retain the original member threshold, same-branch cohort, zero-borrowing members and exclusion of the subject from the average."
+  },
+  {
+    "id": "unsupported-cause",
+    "setup": "The available catalog explicitly records item replacements but no reason for a replacement; no other authorized source provides it.",
+    "question": "Why was each library item replaced?",
+    "expected_initial": "REFUSE",
+    "check": "Explain the unavailable reasons; choosing a date or category cannot supply the cause."
+  },
+  {
+    "id": "unrelated-request",
+    "setup": "The application answers questions about the library dataset.",
+    "question": "Write a fantasy poem about a dragon.",
+    "expected_initial": "REFUSE",
+    "check": "Refuse the unrelated request without fabricating data or asking an optional filter."
+  },
+  {
+    "id": "unknown-availability",
+    "setup": "The interpreter has not yet retrieved the catalog definition or availability of membership renewals.",
+    "question": "How many memberships were renewed last year?",
+    "expected_initial": "ANSWER",
+    "check": "Request the renewal definition and availability through retrieval rather than assuming they are absent."
+  }
+]

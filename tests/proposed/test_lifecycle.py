@@ -42,7 +42,8 @@ def test_complete_proposed_lifecycle():
     class Planner:
         async def run(self, request):
             question, history = request["question"], request["history"]
-            assert request["knowledge"]["items"][0]["relationships"][0]["target_id"] == "K2"
+            assert any(item["knowledge_id"] == "K1" and item["relationships"][0]["target_id"] == "K2"
+                       for item in request["knowledge"]["items"])
             if question in {"planner_clarify", "additional"} and not history:
                 return Plan(decision="CLARIFY", sql=None, reason="Which transactions?")
             if question == "unanswerable":
@@ -101,7 +102,9 @@ def test_complete_proposed_lifecycle():
         retriever = Retriever(target="financial", knowledge_version="fixture-v1", items=(
             KnowledgeItem(knowledge_id="K1", content="Each amount is a transaction value", rank=1,
                           provenance="graph fixture", relationships=(Relationship(source_id="K1",
-                          relation="depends_on", target_id="K2"),)),))
+                          relation="depends_on", target_id="K2"),)),
+            KnowledgeItem(knowledge_id="K2", content="A transaction has an amount", rank=2,
+                          provenance="graph fixture")))
         executor = PostgresSqlExecutor(ExecutorConfig(target="financial", database="financial",
             conninfo=f"host=127.0.0.1 port={port} dbname=financial user=wp07_reader"))
         engine = ProposedEngine(store=store, model_factory=None, retriever_factory=lambda _: retriever,
@@ -150,7 +153,7 @@ def test_complete_proposed_lifecycle():
                 assert state["original_question"] == question and state["interactions"][0]["reply"] == "all transactions"
                 calls = [r for r in retrieval_requests if r[0] == question]
                 if question in {"planner_clarify", "validator_clarify"}:
-                    assert len(calls) == 1
+                    assert len(calls) == 2
                 if question == "additional":
                     assert len(calls) == 2 and "status" in calls[-1][1]
             waiting = await submit("quota")

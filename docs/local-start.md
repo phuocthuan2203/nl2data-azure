@@ -36,7 +36,7 @@ uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port 18710
 
 Cấu hình này dùng Search hybrid thực nhưng **graph fixture cục bộ**, không phải Cosmos Gremlin và không phải profile sẵn sàng nghiên cứu; UI/API dùng profile `local-graph-fixture`, cho phép tối đa hai correction. Profile ghi fingerprint của tập prompt hai engine; evidence từng model call vẫn ghi version prompt cụ thể. Không bật graph fixture cùng `schema-only`, vì Proposed cần Search để chọn seed. Đặt `NL2DATA_GRAPH_MODE=disabled` hoặc bỏ biến này để trở về Baseline.
 
-Mở `http://127.0.0.1:18710/`. Mỗi invocation có tối đa một attempt, không retry SDK; request thật có thể phát sinh chi phí. Trước khi tái sử dụng database có dữ liệu, backup có thể khôi phục và chạy migration theo quy trình đã duyệt. Kiểm thử hai engine không cần Azure dùng fixture Search/model/graph transport và PostgreSQL riêng trong `tests/integration/test_full_system.py`; đây không phải xác minh Azure live.
+Mở `http://127.0.0.1:18710/`. Mỗi invocation có tối đa hai attempt theo deadline của run, SDK retry tắt; request thật có thể phát sinh chi phí. Trước khi tái sử dụng database có dữ liệu, backup có thể khôi phục và chạy migration theo quy trình đã duyệt. Kiểm thử hai engine không cần Azure dùng fixture Search/model/graph transport và PostgreSQL riêng trong `tests/integration/test_full_system.py`; đây không phải xác minh Azure live.
 
 ## Cấu hình owner acceptance với Search và Cosmos
 
@@ -69,6 +69,6 @@ Mở `http://127.0.0.1:18710/`, chọn target `financial`, profile `owner-live`,
 
 Profile `evaluation` cũng được đăng ký cho cả hai engine: tối đa một clarification và hai correction Proposed; `owner-live` giữ nguyên. Handoff và giới hạn hiện hành cho evaluator nằm tại [contract](01-shared-contracts.md#handoff-http-cho-evaluator-e0). Để chuyển process đang chạy sang revision mới, owner dừng process đó bằng Ctrl+C và chạy lại chính lệnh owner acceptance ở trên từ checkout đã xác minh, không tạo lại database hay chạy migration. Đối chiếu fingerprint trong evidence sau restart; HTTP 200 không chứng minh revision.
 
-Ngân sách toàn bộ smoke là tối đa 15 chat calls và 10 embedding inputs, kể cả lỗi và retry. Mỗi invocation model đặt một attempt, nhưng một run Proposed có thể gọi model/retrieval nhiều lần; giới hạn tổng smoke không được runtime tự thực thi. Owner theo dõi usage sau từng run và dừng trước khi vượt ngân sách, không tự chạy lại khi lỗi hoặc khi không thể xác định số đã dùng. Usage/cost chưa biết không được giả định bằng không. Không chạy ingestion hay evaluation trong bước này.
+Ngân sách toàn bộ smoke là tối đa 15 chat calls và 10 embedding inputs, kể cả lỗi và retry. Mỗi invocation model có tối đa hai attempt, và một run Proposed có thể gọi model/retrieval nhiều lần; giới hạn tổng smoke không được runtime tự thực thi. Owner theo dõi usage sau từng run và dừng trước khi vượt ngân sách, không tự chạy lại khi lỗi hoặc khi không thể xác định số đã dùng. Usage/cost chưa biết không được giả định bằng không. Không chạy ingestion hay evaluation trong bước này.
 
 Nếu thiếu cấu hình graph/Search, runtime báo lỗi thay vì tự chuyển sang fixture. Driver Cosmos là compatibility đã thử nghiệm; giới hạn `coverage_unverified` vẫn áp dụng và smoke riêng lẻ không thay thế acceptance WP-06 đầy đủ.

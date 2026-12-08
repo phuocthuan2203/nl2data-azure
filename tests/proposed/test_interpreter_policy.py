@@ -15,7 +15,10 @@ def test_prompt_encodes_general_clarification_policy():
     text = Path("prompts/proposed/interpreter.txt").read_text()
     for instruction in ("entire applicable data scope", "optional restrictions are unspecified",
                         "preserve every restriction", "original question and confirmed clarifications",
-                        "missing referents", "different plausible meanings", "knowledge retrieval"):
+                        "missing referents", "different plausible meanings", "concrete knowledge needs",
+                        "explicitly distinguishes the relevant alternatives", "denominator",
+                        "excluded from a comparison set", "available evidence establishes",
+                        "availability is uncertain rather than established"):
         assert instruction in text
 
 
@@ -45,3 +48,34 @@ def test_structured_input_and_output_contract(question, decision, need):
 def test_invalid_structured_output_is_rejected():
     with pytest.raises(ValidationError):
         IntentAssessment.model_validate({"decision": "MAYBE", "intent": "x", "knowledge_needs": [], "reason": "x"})
+
+
+def test_scripted_continuation_passes_original_question_and_complete_history():
+    class Model:
+        async def invoke_typed(self, request, output_type):
+            self.request = request
+            return IntentAssessment(
+                decision="PROCEED",
+                intent="Compare eligible members with other members at their branch",
+                knowledge_needs=("Member branch relationship",),
+                reason="The comparison set was confirmed",
+            ), None
+
+    model = Model()
+    interpreter, _ = make_agents(model, uuid4())
+    question = "Compare members with more than five borrowings with their branch peers, excluding themselves."
+    history = [{"clarification": "Include members with no borrowings?", "reply": "Yes"}]
+    result = asyncio.run(interpreter.run({"question": question, "history": history}))
+    assert result.decision == "PROCEED"
+    assert question in model.request.content
+    assert json.dumps(history[0])[1:-1] in model.request.content
+    assert "excluded from a comparison set" in model.request.content
+
+
+def test_cross_engine_probe_catalog_is_self_contained():
+    probes = json.loads(Path("tests/proposed/classification-probes.json").read_text())
+    assert len({probe["id"] for probe in probes}) == len(probes)
+    assert {probe["expected_initial"] for probe in probes} == {"ANSWER", "CLARIFY", "REFUSE"}
+    assert all(probe["setup"] and probe["question"] and probe["check"] for probe in probes)
+    assert all(probe["expected_initial"] == "CLARIFY" and probe["continuation"]["reply"]
+               and probe["continuation"]["check"] for probe in probes if "continuation" in probe)
