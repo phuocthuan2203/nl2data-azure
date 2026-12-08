@@ -21,6 +21,21 @@
     "check": "Retrieve the overdue definition; do not ask the user for a status code or assume it is missing."
   },
   {
+    "id": "ambiguous-duration-threshold",
+    "setup": "The catalog has loan dates but defines no business threshold for a long duration.",
+    "question": "Count loans from 2023 that remained open for a long time.",
+    "expected_initial": "CLARIFY",
+    "check": "Ask what duration counts as a long time in business terms, without inventing a cutoff or requesting database details.",
+    "continuation": {"reply": "More than 90 days", "expected": "ANSWER", "check": "Count loans from 2023 using the confirmed duration, retaining the original cohort."}
+  },
+  {
+    "id": "specified-duration-threshold",
+    "setup": "The catalog has loan dates and their meanings can be retrieved.",
+    "question": "Count loans from 2023 that remained open for more than 90 days.",
+    "expected_initial": "ANSWER",
+    "check": "Preserve the specified duration and cohort; retrieve date mappings without asking for technical details or an optional filter."
+  },
+  {
     "id": "ambiguous-entity",
     "setup": "Shipments have both an origin depot and a destination depot; neither meaning is a catalog default.",
     "question": "Count shipments by depot.",

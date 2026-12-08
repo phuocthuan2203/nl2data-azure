@@ -22,6 +22,14 @@ def test_prompt_encodes_general_clarification_policy():
         assert instruction in text
 
 
+def test_prompt_addresses_undefined_business_thresholds():
+    text = Path("prompts/proposed/interpreter.txt").read_text()
+    assert "Do not invent a threshold" in text
+    assert "retrieval may provide an authoritative definition" in text
+    assert "ask for the cutoff in business terms" in text
+    assert "do not suggest arbitrary numeric examples" in text
+
+
 @pytest.mark.parametrize(("question", "decision", "need"), [
     ("How many books exist?", "PROCEED", "book definition"),
     ("What is the sum of distances?", "PROCEED", "distance definition"),
