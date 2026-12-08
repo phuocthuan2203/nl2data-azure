@@ -103,6 +103,52 @@ def test_multiple_needs_and_deterministic_tie_break():
     asyncio.run(run())
 
 
+def test_specific_need_is_not_marked_covered_by_one_generic_term():
+    rows = [("A", "accounts overview", []),
+            ("B", "accounts insurance instructions mapping", [("D", "scope")]),
+            ("D", "insurance scope", [])]
+
+    async def run():
+        retriever = GraphRetriever(Search(["A", "B"]), synthetic(rows), len)
+        query = request("accounts", ("accounts", "accounts insurance instructions"), 10000)
+        full = await retriever.retrieve_detailed(query)
+        items = {item.knowledge_id: item for item in full.result.items}
+        budget = knowledge_tokens([items["D"], items["B"]], len) + 10
+        result = await retriever.retrieve_detailed(query.model_copy(update={"token_budget": budget}))
+        assert {item.knowledge_id for item in result.result.items} == {"B", "D"}
+        assert result.tokens <= budget
+        assert any(entry["id"] == "A" and entry["reason"] == "context_token_budget"
+                   for entry in result.selection)
+    asyncio.run(run())
+
+
+def test_focused_need_search_recovers_candidate_missing_from_combined_search():
+    rows = [("A", "account overview", []),
+            ("B", "insurance instruction mapping", [("D", "scope")]),
+            ("D", "insurance scope", [])]
+
+    class SearchByQuery:
+        def __init__(self):
+            self.queries = []
+
+        async def retrieve(self, query):
+            self.queries.append(query.question)
+            key = "B" if query.question == "insurance instruction mapping" else "A"
+            return RetrievalResult(items=(KnowledgeItem(knowledge_id=key, content="seed",
+                                   provenance="fixture", rank=1),), queries=(query.question,))
+
+    async def run():
+        search = SearchByQuery()
+        retriever = GraphRetriever(search, synthetic(rows), len)
+        result = await retriever.retrieve_detailed(request("account overview", ("insurance instruction mapping",), 10000))
+        assert {item.knowledge_id for item in result.result.items} >= {"B", "D"}
+        assert len(search.queries) == 2
+        assert result.seed_evidence[0]["queries"] == search.queries
+        assert [row["id"] for row in result.seed_evidence[0]["candidates"]] == ["A", "B"]
+        assert any(reason.startswith("coverage_unverified:") for reason in result.missing)
+    asyncio.run(run())
+
+
 def test_both_engines_render_and_enforce_the_same_payload():
     from types import SimpleNamespace
     from uuid import uuid4

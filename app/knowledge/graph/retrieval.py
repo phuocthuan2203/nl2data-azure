@@ -70,12 +70,31 @@ class GraphRetriever:
             if len(result.items) > cfg.seeds_per_need or len({item.knowledge_id for item in result.items}) != len(result.items):
                 raise ValueError("Invalid search seed response")
             queries.extend(result.queries)
-            results.append(result.items)
             limits.extend(result.limits_reached)
+            lanes = [result.items]
+            if request.needs and need.strip().casefold() != request.question.strip().casefold():
+                focused = await self.search.retrieve(search_request.model_copy(update={"question": need}))
+                if len(focused.items) > cfg.seeds_per_need or len({item.knowledge_id for item in focused.items}) != len(focused.items):
+                    raise ValueError("Invalid search seed response")
+                lanes.append(focused.items)
+                queries.extend(focused.queries)
+                limits.extend(focused.limits_reached)
+            merged, seen = [], set()
+            for index in range(cfg.seeds_per_need):
+                for lane in lanes:
+                    if index < len(lane) and lane[index].knowledge_id not in seen:
+                        merged.append(lane[index])
+                        seen.add(lane[index].knowledge_id)
+            if len(merged) > cfg.seeds_per_need:
+                limits.append("per_need_seed_budget")
+            merged = tuple(merged[:cfg.seeds_per_need])
+            results.append(merged)
             evidence.append({"need": need, "queries": list(result.queries), "candidates": [
-                {"id": item.knowledge_id, "rank": item.rank, "score": item.score} for item in result.items],
+                {"id": item.knowledge_id, "rank": item.rank, "score": item.score} for item in merged],
                 "selected_seeds": []})
-            if not result.items:
+            if len(lanes) > 1:
+                evidence[-1]["queries"].extend(focused.queries)
+            if not merged:
                 missing.append(f"no_seed:{need}")
         seeds = []
         seen_seeds = set()
@@ -335,11 +354,14 @@ class GraphRetriever:
                 missing.append(f"incomplete_seed:{seed.knowledge_id}:{error}")
                 selection.append({"id": seed.knowledge_id, "decision": "rejected", "reason": str(error)})
 
-        covered = set()
+        covered = [Fraction(0) for _ in needs]
         while groups:
             def priority(group):
-                new_coverage = sum(1 for i, overlap in enumerate(group["overlaps"]) if overlap and i not in covered)
-                return (-new_coverage, -group["q_overlap"], -group["specificity"], -max(group["overlaps"], default=0),
+                coverage = [Fraction(overlap, max(1, len(need_words[i])))
+                            for i, overlap in enumerate(group["overlaps"])]
+                improvement = sum((max(Fraction(0), score - covered[i])
+                                   for i, score in enumerate(coverage)), Fraction(0))
+                return (-improvement, -group["q_overlap"], -group["specificity"], -max(group["overlaps"], default=0),
                         group["rank"], group["seed"].knowledge_id)
             group = min(groups, key=priority)
             groups.remove(group)
@@ -364,7 +386,8 @@ class GraphRetriever:
                 selection.append({**decision, "decision": "rejected", "reason": reason})
                 continue
             selected = combined
-            covered.update(i for i, overlap in enumerate(group["overlaps"]) if overlap)
+            covered = [max(covered[i], Fraction(overlap, max(1, len(need_words[i]))))
+                       for i, overlap in enumerate(group["overlaps"])]
             selected_paths.extend(group["paths"])
             paths.append({"seed": seed.knowledge_id, "path": expansion_paths.get(seed.knowledge_id, [])})
             selection.append({**decision, "decision": "selected", "reason": "relevance_and_budget"})
