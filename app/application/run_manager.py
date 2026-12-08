@@ -285,6 +285,38 @@ class RunManager:
         self._ready()
         return await self._admit(self._resume(owner_id, run_id, reply))
 
+    async def abandon(self, owner_id: str, run_id: UUID) -> RunView:
+        self._ready()
+        return await self._admit(self._abandon(owner_id, run_id))
+
+    async def _abandon(self, owner_id: str, run_id: UUID) -> RunView:
+        async with self.admission:
+            self._ready()
+            async with self.store.sessions.begin() as session:
+                row = await session.scalar(
+                    select(Run)
+                    .where(Run.run_id == run_id, Run.owner_id == owner_id)
+                    .with_for_update()
+                )
+                if row is None:
+                    raise LookupError("run not found")
+                if row.status == RunStatus.FAILED and row.outcome_reason == "abandoned":
+                    return self._view(row)
+                if row.status != RunStatus.WAITING:
+                    raise InvalidTransition("run is not waiting")
+                now = datetime.now(UTC)
+                row.status = RunStatus.FAILED
+                row.outcome_reason = "abandoned"
+                row.error = ErrorInfo(
+                    code="abandoned",
+                    message="Run abandoned while waiting for clarification",
+                    stage="run_manager",
+                ).model_dump(mode="json")
+                row.response = None
+                row.completed_at = now
+                transition(session, run_id, RunStatus.FAILED, now)
+                return self._view(row)
+
     async def _resume(self, owner_id: str, run_id: UUID, reply: str) -> RunView:
         async with self.admission:
             self._ready()

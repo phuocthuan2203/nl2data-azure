@@ -25,7 +25,7 @@ def summarize_durations(record, spans, end: datetime):
         return unknown
     states = [s.attributes.get("state") for s in markers]
     valid_next = {"QUEUED": {"PROCESSING"}, "PROCESSING": {"WAITING", "COMPLETED", "FAILED"},
-                  "WAITING": {"QUEUED"}}
+                  "WAITING": {"QUEUED", "FAILED"}}
     if (states[0] != "QUEUED" or states[-1] != record.status.value
             or any(s.attributes.get("interrupted") for s in markers)
             or any(b not in valid_next.get(a, set()) for a, b in zip(states, states[1:]))

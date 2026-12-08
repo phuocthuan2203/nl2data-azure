@@ -40,6 +40,10 @@ def api_router(manager: RunAPI, owner: Callable) -> APIRouter:
     async def resume(run_id: UUID, body: ResumeRequest, owner_id: str = Depends(owner)):
         return await invoke(manager.resume(owner_id, run_id, body.reply))
 
+    @router.post("/{run_id}/abandon")
+    async def abandon(run_id: UUID, owner_id: str = Depends(owner)):
+        return await invoke(manager.abandon(owner_id, run_id))
+
     @router.get("/{run_id}/result")
     async def result(run_id: UUID, owner_id: str = Depends(owner)):
         return await invoke(manager.result(owner_id, run_id))
