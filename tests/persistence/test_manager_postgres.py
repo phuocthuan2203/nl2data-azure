@@ -296,6 +296,13 @@ def test_capacity_timeout_delivery_and_linkage():
                     await release.wait()
                 if context.original_question == "timeout":
                     await asyncio.Event().wait()
+                if context.original_question == "late":
+                    try:
+                        await asyncio.Event().wait()
+                    except asyncio.CancelledError:
+                        await asyncio.sleep(.02)
+                    return EngineResult(run_id=context.run_id, status=RunStatus.COMPLETED,
+                        action=Action.REFUSE, response=ResponseContent(message="late"))
                 if context.original_question == "invalid":
                     missing_id = uuid4()
                     return EngineResult(
@@ -371,6 +378,9 @@ def test_capacity_timeout_delivery_and_linkage():
             await manager.evidence("other", first.run_id)
         failed = await wait_for(second.run_id, RunStatus.FAILED)
         assert failed.error.code == "TimeoutError" and failed.terminal_action is None
+        late = await manager.start("owner", request("late"))
+        late_failed = await wait_for(late.run_id, RunStatus.FAILED)
+        assert late_failed.error.code == "TimeoutError" and late_failed.terminal_action is None
         invalid = await manager.start("owner", request("invalid"))
         failed_reference = await wait_for(invalid.run_id, RunStatus.FAILED)
         assert failed_reference.outcome_reason == "invalid_result_reference"
@@ -789,6 +799,51 @@ def test_timeout_records_cancelled_model_attempt_before_terminal():
         finally:
             await manager.close()
             await engine.dispose()
+
+    try:
+        asyncio.run(run())
+    finally:
+        command.downgrade(config, "base")
+
+
+@pytest.mark.skipif(not os.environ.get("WP01_TEST_DATABASE_URL"), reason="PostgreSQL test URL required")
+def test_runtime_bounds_evidence_lock_contention():
+    from sqlalchemy import select, text
+    from sqlalchemy.exc import DBAPIError
+    from app.contracts.models import RunContext, RunRecord
+    from app.main import APP_DATABASE_CONNECT_ARGS, APP_DATABASE_POOL_TIMEOUT
+    from app.persistence.schema import Run
+
+    url = os.environ["WP01_TEST_DATABASE_URL"]
+    assert url.rsplit("/", 1)[-1] == "wp01_test"
+    config = Config()
+    config.set_main_option("script_location", "migrations")
+    config.set_main_option("sqlalchemy.url", url)
+    command.upgrade(config, "head")
+
+    async def run():
+        db = create_async_engine(url, pool_timeout=APP_DATABASE_POOL_TIMEOUT,
+                                 connect_args=APP_DATABASE_CONNECT_ARGS)
+        store = Store(db)
+        profile = ExecutionProfile(name="fixture", version="2", model="fixture",
+            max_clarification_turns=1, max_correction_attempts=0, sql_timeout_seconds=1,
+            processing_timeout_seconds=1, knowledge_version="fixture", data_version="fixture",
+            prompt_version="fixture")
+        run_id = uuid4()
+        context = RunContext(run_id=run_id, owner_id="fixture", engine="fixture", target="financial",
+                             original_question="fixture", profile=profile)
+        await store.save_run(RunRecord(context=context, status=RunStatus.PROCESSING,
+                                       created_at=datetime.now(UTC)))
+        async with store.sessions.begin() as session:
+            assert await session.scalar(text("SHOW lock_timeout")) == "3s"
+            assert await session.scalar(text("SHOW statement_timeout")) == "10s"
+            await session.scalar(select(Run).where(Run.run_id == run_id).with_for_update())
+            record = TraceSpan(span_id=uuid4(), run_id=run_id, operation="fixture", component="fixture",
+                               status="running", started_at=datetime.now(UTC))
+            with pytest.raises(DBAPIError):
+                async with asyncio.timeout(5):
+                    await store.save_span(record)
+        await db.dispose()
 
     try:
         asyncio.run(run())

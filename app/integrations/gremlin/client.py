@@ -21,4 +21,6 @@ def create_client():
         username=f"/dbs/{database}/colls/{graph}",
         password=os.environ["COSMOS_GREMLIN_KEY"],
         message_serializer=GraphSONSerializersV2d0(),
+        read_timeout=30,
+        write_timeout=30,
     )

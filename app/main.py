@@ -31,6 +31,13 @@ from app.knowledge.graph.store import MemoryGraph
 from app.persistence.store import Store
 from app.web.routes import web_router
 
+APP_DATABASE_POOL_TIMEOUT = 5
+APP_DATABASE_CONNECT_ARGS = {
+    "connect_timeout": 5,
+    "options": "-c lock_timeout=3000 -c statement_timeout=10000 "
+               "-c idle_in_transaction_session_timeout=15000",
+}
+
 
 class SchemaOnlyRetriever:
     """Explicit development mode; no claims of business knowledge retrieval."""
@@ -68,7 +75,10 @@ def create_app():
         factory = getattr(importlib.import_module(module), name)
         if not callable(factory):
             raise ValueError("Gremlin client factory must be callable")
-    db = create_async_engine(os.environ["NL2DATA_APP_DATABASE_URL"])
+    db = create_async_engine(
+        os.environ["NL2DATA_APP_DATABASE_URL"], pool_timeout=APP_DATABASE_POOL_TIMEOUT,
+        connect_args=APP_DATABASE_CONNECT_ARGS,
+    )
     store = Store(db)
     credential = AzureCliCredential()
     client = azure_client(os.environ["AZURE_OPENAI_ENDPOINT"], credential)

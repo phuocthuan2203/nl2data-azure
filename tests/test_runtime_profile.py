@@ -17,7 +17,11 @@ def test_evaluation_deadline_is_shared_and_versioned(monkeypatch):
     monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://example.com")
     monkeypatch.setenv("AZURE_SEARCH_ENDPOINT", "https://example.com")
     monkeypatch.setenv("AZURE_SEARCH_INDEX", "fixture")
-    monkeypatch.setattr(main, "create_async_engine", lambda _: SimpleNamespace())
+    def fake_engine(url, **kwargs):
+        captured["database"] = kwargs
+        return SimpleNamespace()
+
+    monkeypatch.setattr(main, "create_async_engine", fake_engine)
     monkeypatch.setattr(main, "AzureCliCredential", lambda: SimpleNamespace())
     monkeypatch.setattr(main, "SyncAzureCliCredential", lambda: SimpleNamespace())
     monkeypatch.setattr(main, "azure_client", lambda *args: SimpleNamespace())
@@ -30,3 +34,7 @@ def test_evaluation_deadline_is_shared_and_versioned(monkeypatch):
     assert evaluation.runtime.model_timeout_seconds == 30
     assert evaluation.sql_timeout_seconds == 20
     assert captured["profiles"]["local-graph-fixture"].processing_timeout_seconds == 60
+    assert captured["database"]["pool_timeout"] > 0
+    assert captured["database"]["connect_args"]["connect_timeout"] > 0
+    options = captured["database"]["connect_args"]["options"]
+    assert "lock_timeout=" in options and "statement_timeout=" in options
