@@ -18,6 +18,15 @@ async def product_home(request: Request):
     return templates.TemplateResponse(request=request, name="index.html", context={})
 
 
+@router.get("/product/{workspace}", include_in_schema=False)
+async def product_workspace(request: Request, workspace: str):
+    if workspace not in {"user", "admin"}:
+        from fastapi import HTTPException
+
+        raise HTTPException(404)
+    return templates.TemplateResponse(request=request, name=f"{workspace}.html", context={})
+
+
 @router.get("/product/fragments/account", include_in_schema=False)
 async def account_fragment(
     request: Request,
@@ -34,7 +43,14 @@ async def account_fragment(
 
 @router.get("/product-assets/{asset}", include_in_schema=False)
 async def product_asset(asset: str):
-    if asset not in {"product.css", "product.js"}:
+    if asset not in {
+        "product.css",
+        "product.js",
+        "wireframe-common.js",
+        "login-wireframe.js",
+        "user-wireframe.js",
+        "admin-wireframe.js",
+    }:
         from fastapi import HTTPException
 
         raise HTTPException(404)

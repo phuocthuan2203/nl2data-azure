@@ -53,3 +53,21 @@ def test_account_fragment_requires_identity_and_escapes_values():
         assert "&lt;script&gt;" in response.text
         assert "&lt;img src=x&gt;" in response.text
         assert "<script>" not in response.text
+
+
+def test_wireframe_styles_match_approved_references():
+    from pathlib import Path
+    import re
+
+    root = Path(__file__).resolve().parents[3]
+    references = root / "docs/design/t3-wireframes"
+    templates = root / "app/web/templates/product"
+    for template, reference in [
+        ("index.html", "nl2data-login-wireframe.html"),
+        ("user.html", "nl2data-user-wireframe.html"),
+        ("admin.html", "nl2data-admin-wireframe.html"),
+    ]:
+        approved = re.search(r"<style>(.*?)</style>", (references / reference).read_text(), re.S)
+        implemented = re.search(r"<style>(.*?)</style>", (templates / template).read_text(), re.S)
+        assert approved and implemented
+        assert implemented.group(1) == approved.group(1)
