@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
+from app.product.admin.schema import AdminSettings
 from app.product.auth import bootstrap_eligible, require_active
 from app.product.contracts import AccountStatus, Principal, Role, VerifiedIdentity
 from app.product.schema import AuditEvent, Settings, User
@@ -21,10 +22,12 @@ class UserService:
             await session.execute(insert(Settings).values(id=1, admission_enabled=False,
                                   bootstrap_user_id=None).on_conflict_do_nothing())
             settings = await session.scalar(select(Settings).where(Settings.id == 1).with_for_update())
+            config = await session.get(AdminSettings, 1)
+            initial_credits = config.initial_credits if config else 30
             await session.execute(insert(User).values(
                 id=uuid4(), provider=identity.provider, subject=identity.subject,
                 email=identity.email if identity.email_verified else None,
-                role=Role.USER.value, status=AccountStatus.ACTIVE.value, credits=30,
+                role=Role.USER.value, status=AccountStatus.ACTIVE.value, credits=initial_credits,
                 created_at=datetime.now(UTC),
             ).on_conflict_do_nothing(index_elements=[User.provider, User.subject]))
             user = await session.scalar(select(User).where(

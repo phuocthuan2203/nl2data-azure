@@ -99,7 +99,8 @@ class AzureModels:
                  chat_model="gpt-4.1-mini", embedding_deployment="text-embedding-3-small",
                  embedding_model="text-embedding-3-small", dimensions=1536,
                  max_attempts=3, timeout=30, implementation_version="unknown",
-                 capture_content=False, parent_span_id=None, result_id=None, pricing=None):
+                 capture_content=False, parent_span_id=None, result_id=None, pricing=None,
+                 record_response_model=False):
         if max_attempts < 1 or timeout <= 0 or dimensions < 1:
             raise ValueError("invalid retry, timeout or dimensions")
         self.client, self.recorder = client, recorder
@@ -108,6 +109,7 @@ class AzureModels:
         self.dimensions, self.max_attempts, self.timeout = dimensions, max_attempts, timeout
         self.implementation_version, self.capture_content = implementation_version, capture_content
         self.parent_span_id, self.result_id, self.pricing = parent_span_id, result_id, pricing or {}
+        self.record_response_model = record_response_model
 
     async def invoke(self, request):
         return await self._invoke(request, None)
@@ -185,7 +187,7 @@ class AzureModels:
                 except asyncio.CancelledError:
                     usage = Usage(
                         invocation_id=invocation_id, run_id=self.recorder.run_id,
-                        span_id=span.span_id, model=model, deployment=deployment,
+                        span_id=span.span_id, model="unknown" if self.record_response_model else model, deployment=deployment,
                         status="unknown",
                         embedding_input_items=len(body["input"]) if attrs["kind"] == "embedding" else None,
                         duration_ms=(time.monotonic() - start) * 1000,
@@ -209,8 +211,13 @@ class AzureModels:
                 pricing = self.pricing.get(deployment)
                 cost_output = 0 if attrs["kind"] == "embedding" and input_tokens is not None else output_tokens
                 cost = pricing.estimate(input_tokens, cost_output, cached_tokens) if pricing else None
+                observed_model = getattr(raw, "model", None)
+                if self.record_response_model:
+                    observed_model = observed_model if isinstance(observed_model, str) and observed_model else "unknown"
+                else:
+                    observed_model = model
                 usage = Usage(invocation_id=invocation_id, run_id=self.recorder.run_id,
-                              span_id=span.span_id, model=model, deployment=deployment,
+                              span_id=span.span_id, model=observed_model, deployment=deployment,
                               status="error" if error else "success",
                               request_id=getattr(raw, "_request_id", None),
                               embedding_input_items=len(body["input"]) if attrs["kind"] == "embedding" else None,

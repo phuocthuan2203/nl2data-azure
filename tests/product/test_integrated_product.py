@@ -14,6 +14,7 @@ from app.application.run_manager import RunManager
 from app.contracts.models import ExecutionProfile
 from app.main import create_app
 from app.persistence.store import Store
+from app.product.admin.schema import AdminSettings
 from app.product.composition import configure_product
 from app.product.contracts import VerifiedIdentity
 from app.product.identity.easy_auth import IdentityProfile, get_identity
@@ -50,6 +51,7 @@ def test_product_composition_and_transactions():
             assert await session.scalar(select(func.count()).select_from(AuditEvent)) == 1
             assert await session.scalar(select(func.count()).select_from(User).where(User.subject == subject)) == 1
             (await session.get(Settings, 1)).admission_enabled = True
+            session.add(AdminSettings(id=1, initial_credits=30, enabled_engines=["fixture"]))
         profile = ExecutionProfile(name="test", version="1", model="test", max_clarification_turns=1,
                                    max_correction_attempts=1, sql_timeout_seconds=1,
                                    processing_timeout_seconds=5, knowledge_version="1", data_version="1",

@@ -28,7 +28,7 @@ def test_postgres_management_evidence_and_aggregation(monkeypatch):
     config = Config()
     config.set_main_option("script_location", "migrations")
     config.set_main_option("sqlalchemy.url", URL)
-    command.upgrade(config, "0030_admin")
+    command.upgrade(config, "head")
 
     async def exercise():
         engine = create_async_engine(URL)

@@ -102,7 +102,8 @@ def create_app():
 
     def models(recorder, parent_span_id=None):
         return AzureModels(client, recorder, max_attempts=2, timeout=30,
-                           implementation_version=source_version, parent_span_id=parent_span_id)
+                           implementation_version=source_version, parent_span_id=parent_span_id,
+                           record_response_model=runtime_mode == "product")
 
     def retrieval(recorder):
         if mode == "schema-only":

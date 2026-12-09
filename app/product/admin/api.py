@@ -21,7 +21,7 @@ class Input(BaseModel):
 
 class UserChange(Input):
     role: Literal["USER", "ADMIN"] | None = None
-    status: Literal["ACTIVE", "DISABLED"] | None = None
+    status: Literal["ACTIVE", "DISABLED", "REMOVED"] | None = None
     credits: int | None = Field(default=None, ge=0, strict=True)
     credit_delta: int | None = Field(default=None, strict=True)
 
@@ -47,6 +47,13 @@ class PriceInput(Input):
     effective_at: datetime
     region: str = Field(min_length=1, max_length=200)
     deployment_type: str = Field(min_length=1, max_length=200)
+    pricing_set: str | None = None
+    model_version: str | None = None
+    verification_status: str | None = None
+    verified_on: str | None = None
+    reference_region: str | None = None
+    meter_ids: tuple[str, ...] | None = None
+    verification_note: str | None = None
 
 
 async def current_principal() -> Principal:

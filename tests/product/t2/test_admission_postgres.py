@@ -15,6 +15,7 @@ from app.contracts.models import Action, EngineResult, ExecutionProfile, Respons
 from app.persistence.schema import Message, Run, Span
 from app.persistence.store import Store
 from app.product.admission.service import (AdmissionClosed, IdempotencyConflict, InsufficientCredits, ProductAdmission)
+from app.product.admin.schema import AdminSettings
 from app.product.contracts import AccountStatus, Principal, Role
 from app.product.history.service import history
 from app.product.schema import Admission, Settings, User
@@ -34,6 +35,7 @@ def test_transactions_and_lifecycle(monkeypatch):
         other = Principal(other_id, Role.USER, AccountStatus.ACTIVE)
         async with store.sessions.begin() as session:
             session.add_all([Settings(id=1, admission_enabled=True),
+                             AdminSettings(id=1, initial_credits=30, enabled_engines=["fixture"]),
                              User(id=user_id, provider="google", subject=str(user_id), role="USER",
                                   status="ACTIVE", credits=1, created_at=datetime.now(UTC)),
                              User(id=other_id, provider="google", subject=str(other_id), role="USER",

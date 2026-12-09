@@ -13,7 +13,7 @@ HTTP requests and responses (all timestamps UTC ISO-8601, money decimal strings)
   balance update commit together. Removed users and reactivation are forbidden.
 - GET/PATCH /api/admin/settings: PATCH accepts admission_enabled, initial_credits,
   enabled_engines. GET additionally returns supported_engines and
-  effective_runtime_verified; the latter remains false until T0 integrates T1/T2.
+  effective_runtime_verified; true only when the integrated runtime is composed.
 - GET/POST /api/admin/prices lists and appends immutable price versions. The first price for a model and
   deployment may be historical; later versions must be future-effective. POST requires provider, model, deployment, category, currency,
   billing_unit_tokens, input_rate, optional output_rate/cached_input_rate, source,
@@ -50,11 +50,8 @@ All administrative endpoints require ACTIVE ADMIN and read persisted authority.
 Validation errors use 422, denied access uses 403, missing or foreign runs use 404,
 and policy conflicts use 409. Missing composition fails closed with 503.
 
-Required T0 integration: merge the 0030 migration branch with T1/T2 migration
-heads; connect T1's initial credit creation to product_admin_settings while
-holding product_settings first; have T2 admission validate enabled_engines under
-the same settings lock; provide trusted identity override and compose router;
-verify runtime evidence records every attempt and terminal spans. Back up before
+Product composition connects quota, enabled engines and shared settings locks.
+Live identity boundary and complete runtime evidence remain deployment checks. Back up before
 migration. Price configuration must be supplied after owner verifies Azure model
 version, region, deployment type, billing unit and rates. No runtime or Azure
 configuration is changed by these interfaces.

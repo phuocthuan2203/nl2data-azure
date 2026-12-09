@@ -26,6 +26,13 @@ class Price:
     effective_at: datetime
     region: str | None = None
     deployment_type: str | None = None
+    pricing_set: str | None = None
+    model_version: str | None = None
+    verification_status: str | None = None
+    verified_on: str | None = None
+    reference_region: str | None = None
+    meter_ids: tuple[str, ...] | None = None
+    verification_note: str | None = None
 
     def __post_init__(self):
         if not all((self.provider, self.model, self.deployment, self.source, self.version)):
@@ -47,6 +54,7 @@ class Estimate:
     embedding_usd: Decimal | None
     unknown_attempts: int
     provenance: tuple[Price, ...]
+    currency: str = "USD"
 
 
 def estimate_run(run_id: UUID, spans: list[TraceSpan], usages: list[Usage],
@@ -73,18 +81,22 @@ def estimate_run(run_id: UUID, spans: list[TraceSpan], usages: list[Usage],
     subtotals = {"chat": Decimal(0), "embedding": Decimal(0)}
     priced = Counter()
     used: set[Price] = set()
+    def model_matches(price, actual):
+        return actual == price.model or (price.model_version is not None
+                                          and actual == f"{price.model}-{price.model_version}")
+
     for usage in unique.values():
         if usage.status not in ("success", "error"):
             unknown += 1
             continue
         span = models.get(usage.span_id)
         kind = span.attributes.get("kind") if span else None
-        candidates = [p for p in prices if span and p.model == usage.model
+        candidates = [p for p in prices if span and model_matches(p, usage.model)
                       and p.deployment == usage.deployment and p.category == kind
                       and p.effective_at <= span.started_at]
         latest = max((p.effective_at for p in candidates), default=None)
         selected = [p for p in candidates if p.effective_at == latest]
-        crossing = any(span and span.ended_at and p.model == usage.model
+        crossing = any(span and span.ended_at and model_matches(p, usage.model)
                        and p.deployment == usage.deployment and p.category == kind
                        and span.started_at < p.effective_at <= span.ended_at for p in prices)
         if len(selected) != 1 or kind not in subtotals or crossing:

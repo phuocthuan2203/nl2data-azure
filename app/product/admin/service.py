@@ -40,9 +40,10 @@ def _run(row):
 
 
 class AdminService:
-    def __init__(self, engine, supported_engines):
+    def __init__(self, engine, supported_engines, *, effective_runtime_verified=False):
         self.sessions = async_sessionmaker(engine, expire_on_commit=False)
         self.supported_engines = frozenset(supported_engines)
+        self.effective_runtime_verified = effective_runtime_verified
 
     async def _actor(self, session, principal, *, lock=False):
         require_admin(principal)
@@ -84,7 +85,7 @@ class AdminService:
                           credits=None, credit_delta=None):
         if role is not None and role not in ("ADMIN", "USER"):
             raise HTTPException(422, "Invalid role")
-        if status is not None and status not in ("ACTIVE", "DISABLED"):
+        if status is not None and status not in ("ACTIVE", "DISABLED", "REMOVED"):
             raise HTTPException(422, "Unsupported status")
         if credits is not None and credit_delta is not None:
             raise HTTPException(422, "Specify either credits or delta")
@@ -125,7 +126,7 @@ class AdminService:
                     "initial_credits": config.initial_credits if config else 30,
                     "enabled_engines": config.enabled_engines if config else [],
                     "supported_engines": sorted(self.supported_engines),
-                    "effective_runtime_verified": False}
+                    "effective_runtime_verified": self.effective_runtime_verified}
 
     async def change_settings(self, principal, *, admission_enabled=None, initial_credits=None,
                               enabled_engines=None):
@@ -163,6 +164,12 @@ class AdminService:
             await self._actor(session, principal, lock=True)
             if await session.get(PriceRecord, price.version):
                 raise HTTPException(409, "Price version already exists")
+            duplicate_effective = await session.scalar(select(PriceRecord.version).where(
+                PriceRecord.provider == price.provider, PriceRecord.model == price.model,
+                PriceRecord.deployment == price.deployment, PriceRecord.category == price.category,
+                PriceRecord.effective_at == price.effective_at).limit(1))
+            if duplicate_effective:
+                raise HTTPException(409, "Price effective time already exists")
             existing = await session.scalar(select(PriceRecord.version).where(
                 PriceRecord.provider == price.provider, PriceRecord.model == price.model,
                 PriceRecord.deployment == price.deployment, PriceRecord.category == price.category).limit(1))
@@ -175,7 +182,9 @@ class AdminService:
     @staticmethod
     async def _prices(session):
         rows = (await session.scalars(select(PriceRecord))).all()
-        return [Price(**{key: getattr(row, key) for key in Price.__dataclass_fields__}) for row in rows]
+        return [Price(**{key: tuple(value) if key == "meter_ids" and value is not None else value
+                         for key in Price.__dataclass_fields__
+                         for value in [getattr(row, key)]}) for row in rows]
 
     @staticmethod
     def _run_query(*, user_id=None, engine=None, status=None, outcome=None, start=None, end=None):
@@ -299,7 +308,8 @@ class AdminService:
                 values = [item["usage"][key] for item in measurements]
                 tokens[key] = sum(values) if all(v is not None for v in values) else None
             estimates = [Estimate(**(item["cost"] | {"provenance": tuple(
-                Price(**p) for p in item["cost"]["provenance"])})) for item in measurements]
+                Price(**(p | {"meter_ids": tuple(p["meter_ids"]) if p.get("meter_ids") is not None else None}))
+                for p in item["cost"]["provenance"])})) for item in measurements]
             return {"users": {"total": users, "active": active}, "questions": len(rows),
                     "outcomes": outcomes, "engines": engines, "usage": counts | tokens,
                     "processing_seconds": {"mean": sum(durations) / len(durations) if durations else None,
@@ -319,7 +329,8 @@ class AdminService:
             for row in rows:
                 item = await self._measurement(session, row, prices)
                 c = item["cost"]
-                estimate = Estimate(**(c | {"provenance": tuple(Price(**p) for p in c["provenance"])}))
+                estimate = Estimate(**(c | {"provenance": tuple(Price(**(p | {"meter_ids": tuple(p["meter_ids"]) if p.get("meter_ids") is not None else None}))
+                    for p in c["provenance"])}))
                 if group_by == "category":
                     for category in ("chat", "embedding"):
                         amount = getattr(estimate, category + "_usd")

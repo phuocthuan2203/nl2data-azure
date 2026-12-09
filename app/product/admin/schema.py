@@ -2,7 +2,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, DateTime, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -31,6 +31,13 @@ class PriceRecord(Base):
     cached_input_rate: Mapped[Decimal | None] = mapped_column(Numeric(30, 12))
     source: Mapped[str] = mapped_column(String, nullable=False)
     effective_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    pricing_set: Mapped[str | None] = mapped_column(String)
+    model_version: Mapped[str | None] = mapped_column(String)
+    verification_status: Mapped[str | None] = mapped_column(String)
+    verified_on: Mapped[str | None] = mapped_column(String)
+    reference_region: Mapped[str | None] = mapped_column(String)
+    meter_ids: Mapped[list | None] = mapped_column(JSONB)
+    verification_note: Mapped[str | None] = mapped_column(Text)
     region: Mapped[str | None] = mapped_column(String)
     deployment_type: Mapped[str | None] = mapped_column(String)
     __table_args__ = (UniqueConstraint("provider", "model", "deployment", "category", "effective_at"),

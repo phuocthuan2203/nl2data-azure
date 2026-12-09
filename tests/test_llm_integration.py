@@ -226,3 +226,20 @@ def test_cancelled_model_attempt_preserves_unknown_usage():
         assert summary.input_tokens is None and summary.estimated_cost is None
 
     asyncio.run(run())
+
+
+def test_product_usage_records_response_model_and_unknown_failed_attempt():
+    class RateLimit(Exception):
+        status_code = 429
+
+    reply = Reply()
+    reply.model = 'actual-model-version'
+    store, run, adapter = setup([RateLimit(), reply], record_response_model=True,
+                                chat_model='configured-model', chat_deployment='deployment-name')
+    request = ModelRequest(run_id=run, prompt_id='p', prompt_version='v', content='fixture')
+    response = asyncio.run(adapter.invoke(request))
+    attempts = list(store.usages.values())
+    assert attempts[0].model == 'unknown' and attempts[0].input_tokens is None
+    assert response.usage.model == 'actual-model-version'
+    assert response.usage.deployment == 'deployment-name'
+    assert response.usage.input_tokens == 12 and response.usage.cached_tokens == 2

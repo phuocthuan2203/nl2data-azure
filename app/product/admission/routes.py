@@ -6,6 +6,7 @@ from sqlalchemy import select
 from app.application.run_manager import InvalidTransition, QueueFull
 from app.contracts.models import ResumeRequest, StartRequest
 from app.product.admission.service import AdmissionClosed, IdempotencyConflict, InsufficientCredits
+from app.product.admin.schema import AdminSettings
 from app.product.auth import require_active
 from app.product.history.service import history
 from app.product.schema import User
@@ -31,7 +32,10 @@ def product_runs_router(admission, manager, principal_dependency):
     @router.get("/engines")
     async def engines(principal=Depends(principal_dependency)):
         require_active(principal)
-        return {"engines": sorted(manager.engines), "profiles": sorted(manager.profiles)}
+        async with manager.store.sessions() as session:
+            config = await session.get(AdminSettings, 1)
+            enabled = set(config.enabled_engines) if config else set()
+        return {"engines": sorted(set(manager.engines) & enabled), "profiles": sorted(manager.profiles)}
 
     @router.post("", status_code=202)
     async def start(body: StartRequest, response: Response, key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128),

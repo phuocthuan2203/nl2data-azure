@@ -11,6 +11,7 @@ from app.application.measurement import transition
 from app.application.run_manager import QueueFull, RunManager
 from app.contracts.models import MessageRecord, RunContext, RunStatus, StartRequest
 from app.persistence.schema import Message, Run
+from app.product.admin.schema import AdminSettings
 from app.product.auth import require_active
 from app.product.contracts import AccountStatus, Principal
 from app.product.schema import Admission, Settings, User
@@ -67,6 +68,9 @@ class ProductAdmission:
                     raise RuntimeError("admission linkage is inconsistent")
                 return manager.run_view(row), False
             if settings is None or not settings.admission_enabled:
+                raise AdmissionClosed()
+            config = await session.get(AdminSettings, 1)
+            if config is None or request.engine not in config.enabled_engines:
                 raise AdmissionClosed()
             if user.credits < 1:
                 raise InsufficientCredits()
