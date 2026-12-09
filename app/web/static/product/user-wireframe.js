@@ -175,7 +175,7 @@ async function trace() {
     u.usage.input_tokens,
     u.usage.output_tokens,
     u.usage.cached_tokens,
-    u.usage.embedding_attempted_items
+    u.usage.embedding_attempted_items == null ? null : `${u.usage.embedding_attempted_items} / ${val(u.usage.embedding_successful_items)}`
   ].forEach((v, i) => tiles[i].textContent = val(v));
   sections[0].querySelector('.subtle').textContent = `${ val(u.usage.chat_invocations) } chat invocations · ${ val(u.usage.chat_attempts) } attempts`;
   sections[0].querySelector('.cost-total b').textContent = u.cost.known_subtotal_usd == null ? 'Unavailable' : `${ money(u.cost.known_subtotal_usd) } ${ u.cost.currency } · ${ u.cost.completeness }${ u.cost.completeness === 'partial' ? ' subtotal' : '' }`;
@@ -187,7 +187,7 @@ async function trace() {
       u.durations.clarification_wait_seconds
     ], total = times.reduce((a, b) => a + (b || 0), 0);
   sections[1].querySelectorAll('.timebar span').forEach((span, i) => {
-    span.style.width = total && times[i] != null ? `${ times[i] / total * 100 }%` : '0%';
+    span.style.flex = `0 0 ${total && times[i] != null ? times[i] / total * 100 : 0}%`;
     span.title = `${ [
       'Queue',
       'Processing',
@@ -219,6 +219,22 @@ async function trace() {
     meta.className = 'step-meta';
     meta.textContent = `${ val(span.component) } · ${ val(span.status) }`;
     step.append(head, meta);
+    for (const event of span.events || []) {
+      const details = doc.createElement('details');
+      details.className = 'event';
+      const summary = doc.createElement('summary');
+      summary.textContent = val(event.name);
+      const fields = doc.createElement('div');
+      fields.className = 'kv';
+      for (const [key, value] of Object.entries(event.payload || {})) {
+        const label = doc.createElement('label'), content = doc.createElement('div');
+        label.textContent = key;
+        content.textContent = typeof value === 'object' && value !== null ? JSON.stringify(value) : val(value);
+        fields.append(label, content);
+      }
+      details.append(summary, fields);
+      step.append(details);
+    }
     timeline.append(step);
   }
   sections[3].querySelector('.subtle').textContent = `Selected ${ val(e.selected_candidate_id) } · Delivered ${ val(e.delivered_result_id) }`;

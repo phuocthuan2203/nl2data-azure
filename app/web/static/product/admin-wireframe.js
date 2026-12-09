@@ -148,9 +148,10 @@ $('quota-form').onsubmit = async e => {
       method: 'PATCH',
       body: JSON.stringify(payload)
     });
-    $('quota-dialog').close();
     await loadUsers();
     openUser(currentUser);
+    write($('dialog-balance'), currentUser.credits);
+    $('quota-result').textContent = `Saved. Current balance: ${currentUser.credits} credits.`;
   } catch (err) {
     $('quota-result').textContent = err.message;
   }
@@ -179,9 +180,9 @@ $('account-form').onsubmit = async e => {
         status: $('account-status').value === 'Active' ? 'ACTIVE' : 'DISABLED'
       })
     });
-    $('account-dialog').close();
     await loadUsers();
     openUser(currentUser);
+    $('account-result').textContent = `Saved. Role: ${currentUser.role}; status: ${currentUser.status}.`;
   } catch (err) {
     $('account-result').textContent = err.message;
   }
