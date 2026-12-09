@@ -84,7 +84,8 @@ async def select_identity(selected: str):
         from fastapi import HTTPException
 
         raise HTTPException(404)
-    response = RedirectResponse("/", status_code=303)
+    destination = {"user": "/product/user", "admin": "/product/admin"}.get(selected, "/")
+    response = RedirectResponse(destination, status_code=303)
     response.set_cookie("t3_review_identity", selected, httponly=True, samesite="strict")
     return response
 
