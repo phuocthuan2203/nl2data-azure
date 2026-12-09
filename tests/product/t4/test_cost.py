@@ -69,3 +69,32 @@ def test_missing_cached_usage_price_and_conflicting_duplicate():
     with pytest.raises(ValueError):
         estimate_run(run, [span], [usage, usage.model_copy(update={"input_tokens": 11})], [],
                      evidence_complete=True)
+
+
+def test_cached_rate_must_be_explicit_when_cache_used():
+    run = uuid4()
+    span, usage = evidence(run, "chat", "chat", input_tokens=10, output_tokens=2, cached_tokens=5)
+    p = price("chat", "chat", cached_input_rate=None)
+    assert estimate_run(run, [span], [usage], [p], evidence_complete=True).completeness == "unknown"
+
+
+def test_price_selection_preserves_version_at_invocation_time():
+    from datetime import timedelta
+    run = uuid4()
+    span, usage = evidence(run, "chat", "chat", input_tokens=10, output_tokens=2, cached_tokens=0)
+    old = price("chat", "chat")
+    newer = price("chat", "chat", version="future", effective_at=NOW + timedelta(days=1),
+                  input_rate=Decimal("99"))
+    result = estimate_run(run, [span], [usage], [old, newer], evidence_complete=True)
+    assert result.provenance == (old,)
+    assert result.known_subtotal_usd == Decimal("0.028")
+
+
+def test_price_change_during_invocation_is_unknown():
+    from datetime import timedelta
+    run = uuid4()
+    span, usage = evidence(run, "chat", "chat", input_tokens=10, output_tokens=2, cached_tokens=0)
+    span = span.model_copy(update={"ended_at": NOW + timedelta(minutes=2)})
+    newer = price("chat", "chat", version="new", effective_at=NOW + timedelta(minutes=1))
+    result = estimate_run(run, [span], [usage], [price("chat", "chat"), newer], evidence_complete=True)
+    assert result.completeness == "unknown"

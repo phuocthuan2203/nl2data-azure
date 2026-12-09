@@ -24,6 +24,8 @@ class Price:
     source: str
     version: str
     effective_at: datetime
+    region: str | None = None
+    deployment_type: str | None = None
 
     def __post_init__(self):
         if not all((self.provider, self.model, self.deployment, self.source, self.version)):
@@ -82,7 +84,10 @@ def estimate_run(run_id: UUID, spans: list[TraceSpan], usages: list[Usage],
                       and p.effective_at <= span.started_at]
         latest = max((p.effective_at for p in candidates), default=None)
         selected = [p for p in candidates if p.effective_at == latest]
-        if len(selected) != 1 or kind not in subtotals:
+        crossing = any(span and span.ended_at and p.model == usage.model
+                       and p.deployment == usage.deployment and p.category == kind
+                       and span.started_at < p.effective_at <= span.ended_at for p in prices)
+        if len(selected) != 1 or kind not in subtotals or crossing:
             unknown += 1
             continue
         price = selected[0]
@@ -90,6 +95,8 @@ def estimate_run(run_id: UUID, spans: list[TraceSpan], usages: list[Usage],
         # Cached token absence is uncertain when a separate cache rate applies.
         if (inp is None or (cached is not None and cached > inp)
                 or (price.cached_input_rate is not None and cached is None)
+                or (kind == "chat" and cached is None)
+                or (cached is not None and cached > 0 and price.cached_input_rate is None)
                 or (kind == "chat" and (out is None or price.output_rate is None))):
             unknown += 1
             continue
