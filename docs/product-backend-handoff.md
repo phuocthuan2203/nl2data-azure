@@ -19,15 +19,20 @@ Trạng thái: nền tảng cục bộ; chưa phải runtime production. Researc
 
 ## Ownership và đường khởi chạy
 
-Mỗi worker bắt đầu bằng `cd /tmp/nl2data-product-t1` (hoặc `-t2`, `-t4`) rồi khởi chạy Codex tại đó với assignment tương ứng dưới đây. Không chạy đồng thời trên cùng worktree. Các đường dẫn dưới đây là độc quyền, gồm test và migration có prefix tương ứng; file khác chỉ đọc. Không sửa manifest chung; báo dependency cho coordinator. Commit Conventional Commit trên branch của mình, không push. Tất cả test dùng synthetic, không truy cập evaluator hoặc Azure.
+Mỗi worker bắt đầu bằng `cd /tmp/nl2data-product-t1` (hoặc `-t2`, `-t3`, `-t4`) rồi khởi chạy Codex tại đó với assignment tương ứng dưới đây. Không chạy đồng thời trên cùng worktree. Các đường dẫn dưới đây là độc quyền, gồm test và migration có prefix tương ứng; file khác chỉ đọc. Không sửa manifest chung; báo dependency cho coordinator. Commit Conventional Commit trên branch của mình, không push. Tất cả test dùng synthetic, không truy cập evaluator hoặc Azure.
 
 | Worker | File độc quyền | Nhiệm vụ và kiểm thử |
 |---|---|---|
 | T1 | `app/product/identity/`, `app/product/users/`, `tests/product/t1/`, `migrations/versions/0010_*.py` | Easy Auth adapter, local test override, user lifecycle và FastAPI dependencies, bootstrap một lần theo hợp đồng. Kiểm thử forged header/bypass, thiếu/sai verified claims, subject binding, race bootstrap, user mới chỉ cấp 30, persisted role, disabled/removed và test injection không thể dùng production. |
 | T2 | `app/product/admission/`, `app/product/history/`, `tests/product/t2/`, `migrations/versions/0020_*.py` | Atomic admission, idempotency, ownership và history; tích hợp `RunManager` qua interface và thay đổi shared manager do coordinator thực hiện theo patch đề xuất, không sửa trực tiếp. Kiểm thử PostgreSQL concurrency, duplicate khác/cùng payload, hết quota, switch/disable race, rollback, restart/enqueue recovery, owner isolation, clarification miễn phí, năm run và invalid request. |
+| T3 | `app/product/ui/`, `app/web/templates/product/`, `app/web/static/product/`, `tests/product/t3/` | Thiết kế User Side và Admin Side cùng owner; chỉ triển khai production UI sau khi owner phê duyệt wireframe rõ ràng. Dùng FastAPI, Jinja2, HTMX và Bootstrap 5. Kiểm thử luồng UI, accessibility, trạng thái lỗi và owner isolation qua fixture synthetic. |
 | T4 | `app/product/admin/`, `tests/product/t4/`, `migrations/versions/0030_*.py` | Admin service/router cho user CRUD mềm, role, credit grant, config, switch, monitoring và aggregate usage. Kiểm thử admin guard, audit atomically, history khi remove, concurrent grant/admission, unknown usage/cost, latency và các filter. Không sửa schema chung hay tích hợp router vào `app.main`. |
 
 T1, T2 và T4 có thể triển khai độc lập trên fixture của contracts; tích hợp thực phụ thuộc T1 resolver, T2 admission và coordinator nối runtime. Không áp dụng migrations trên database chung khi chưa backup. T4 không sở hữu admin bootstrap marker. T2 và T4 phối hợp semantics transaction qua contract, không chia sẻ file.
+
+## Ranh giới tích hợp T3
+
+T3 tiếp tục thảo luận thiết kế hiện có với owner; worktree mới không chuyển hoặc thay đổi phiên đó. Worktree T3 là `/tmp/nl2data-product-t3`, nhánh `product/t3` bắt đầu tại `c76f356`; đọc bản bàn giao cập nhật từ worktree tích hợp tại `/tmp/nl2data-product-integration/docs/product-backend-handoff.md`. Sau khi owner phê duyệt wireframe, T3 sở hữu các đường dẫn UI trong bảng trên; không sửa `app/main.py`, router nghiên cứu, backend T1/T2/T4, schema, migration hoặc contract chung. Coordinator nối router và xử lý thay đổi file chung. T3 dùng fixture theo contract bên dưới trong khi backend chưa tích hợp; acceptance tích hợp phụ thuộc T1 authentication, T2 admission/history, T4 admin API và coordinator composition. Không coi fixture là xác minh production.
 
 ## Giao diện cho T3
 
@@ -36,3 +41,65 @@ T1, T2 và T4 có thể triển khai độc lập trên fixture của contracts;
 ## Kiểm chứng còn thiếu
 
 Migration và transaction cần kiểm thử PostgreSQL riêng sau backup; live Easy Auth/Key Vault, ingress, recovery, độ đồng thời, chi phí và dataset licensing/privacy là release gates. Các quyết định cần owner: chính sách khôi phục account removed và quy tắc lưu/xóa dữ liệu cá nhân; tiếp tục các phần độc lập trong khi chờ.
+
+## T0 tích hợp T1/T2 — hợp đồng hiện hành
+
+Product composition bật bằng `NL2DATA_RUNTIME_MODE=product` và yêu cầu operator xác nhận `NL2DATA_PRODUCT_IDENTITY_BOUNDARY=easy-auth-private-ingress`; thiếu giá trị này startup thất bại. Đây là khai báo triển khai, không tự chứng minh ingress an toàn. Easy Auth phải loại bỏ header client và ngăn bypass ingress; mapping claim Google thực và ingress là cổng deployment. Chế độ mặc định `research` giữ runtime cũ và không được public. Product chỉ mount router product, không mount API/web research. Test identity dùng dependency override nội bộ, không bật tin cậy header.
+
+Các endpoint hiện có yêu cầu principal active: `GET /api/me` trả `id`, `email`, `display_name`, `role`, `status`, `credits`, `destination`; `GET /api/runs/engines` trả danh sách `engines` và `profiles`; `POST /api/runs` nhận `engine`, `target`, `question`, `profile` và header `Idempotency-Key`, trả 202 cùng `RunView` và `X-Credits-Remaining`. Key cùng payload trả run cũ, payload khác trả 409. `GET /api/runs?limit=&offset=` trả `items` và `next_offset`; `GET /api/runs/{id}`, `/result`, `/evidence`, `POST /api/runs/{id}/clarifications` với `{ "reply": "..." }` và `/abandon` dùng ownership server-side. Trạng thái `QUEUED`, `PROCESSING`, `WAITING`, `COMPLETED`, `FAILED`; `terminal_action` phân biệt `ANSWER`/`REFUSE`, `outcome_reason` và `error` mô tả failure; answer có result riêng. Chỉ `financial` là target hợp lệ. 401 là identity thiếu/không hợp lệ, 403 account bị vô hiệu hoặc thiếu role, 404 run/result không thuộc owner hoặc không tồn tại, 409 xung đột key/trạng thái, 422 payload/key không hợp lệ, 402 hết credit, 503 switch đóng, queue đầy hoặc dịch vụ chưa sẵn sàng. Endpoint admin và điều hướng UI chưa triển khai; `destination` là gợi ý, không thay thế authorization. History dùng offset, có thể thay đổi giữa các trang khi có run mới.
+
+### Bàn giao T4
+
+- Dùng `app.product.users.api.current_principal` và `admin_principal`; kiểm tra role/status đã lưu trong transaction mutation khi cần chống race với việc disable/demote. `UserService` resolve subject, `User.credits` là balance; không gọi lại bootstrap để cấp role. T4 không sửa bootstrap marker.
+- Mọi transaction cùng chạm settings và user khóa `Settings(id=1)` trước `User(id)`; admission cũng theo thứ tự này. Đồng bộ disable, role và grant với user row lock; audit ghi cùng transaction. Không xóa user hoặc run. Hàng settings thiếu nghĩa là admission đóng; tạo singleton bằng insert on conflict an toàn khi cần, không reset marker.
+- `RunManager.admit_persisted` quản lý lock, capacity, cancellation và enqueue sau commit; T4 không gọi admission hoặc queue nội bộ. Run, span, usage đã có trong `app.persistence.schema`; dùng `summarize_usage` và `summarize_durations`, giữ null/completeness khi thiếu bằng chứng. `app.product.observability.RunCostEstimator.estimate(run_id, spans, usage)` trả `RunCostEstimate(run_id, estimated_cost, currency, pricing_version, complete)`; T4 hiện thực adapter trong `app/product/admin/`, không thay thế hoặc ghi đè usage gốc. Cost không rõ là null, completeness false; bản complete phải có currency và version giá. Chưa có cost estimator tích hợp.
+
+## Hợp đồng tích hợp T4 cho T3
+
+Phần này thay thế các mô tả dự kiến T3/T4 phía trên. Product API dùng principal đã xác thực; USER chỉ truy cập run của mình, ADMIN truy cập `/api/admin/*`. `/api/me` trả `id`, `email`, `display_name`, `role`, `status`, `credits`, `destination`; UI dùng role để điều hướng, backend luôn kiểm tra lại quyền. Login thực dùng Easy Auth; identity test bên dưới chỉ dành cho local.
+
+| Màn hình | Route và payload thực tế |
+|---|---|
+| Câu hỏi mới | `GET /api/runs/engines` trả `engines`, `profiles` đang hỗ trợ và được bật; target hiện là `financial`. `POST /api/runs` nhận `{engine,target,profile,question}` và `Idempotency-Key` (1–128 ký tự); trả 202 `RunView` và header `X-Credits-Remaining`. Giữ key qua retry cùng payload, tạo key mới cho câu hỏi mới. |
+| Lịch sử | `GET /api/runs?limit=20&offset=0` trả `{items,next_offset}`; limit 1–100. Mỗi item có `run_id`, `question`, `engine`, `created_at`, `status`, `outcome_reason`. Offset không ổn định nếu có run mới. |
+| Xử lý và clarification | `GET /api/runs/{id}` trả `run_id`, `owner_id`, `status`, `initial_action`, `terminal_action`, `outcome_reason`, `response`, `error`. `POST /api/runs/{id}/clarifications` nhận `{reply}`; `/abandon` là POST. Clarification không trừ credit. |
+| Answer, refusal, failure | `COMPLETED` với `terminal_action` ANSWER hoặc REFUSE; `FAILED` có `outcome_reason`, `error`; `WAITING` cần clarification. `GET /api/runs/{id}/result` lấy kết quả answer; `GET /api/runs/{id}/evidence` lấy evidence đã lọc. 404 khi không có result hoặc không thuộc owner. |
+| Usage của user | `GET /api/runs/{id}/usage` trả `{run_id,usage,durations,cost}`; chỉ owner active. |
+| Users admin | `GET /api/admin/users?limit=&offset=&status=&role=&search=` trả `{total,items}`; limit 1–200. `GET` và `PATCH /api/admin/users/{id}`; PATCH nhận `role`, `status`, `credits` hoặc `credit_delta` (không đồng thời credits và delta). Không cho hạ quyền hoặc disable ADMIN active cuối cùng. Status `REMOVED` là soft remove giữ history và audit; reactivation chưa có policy. |
+| Cấu hình | `GET/PATCH /api/admin/settings`; PATCH nhận `admission_enabled`, `initial_credits`, `enabled_engines`. GET thêm `supported_engines`, `effective_runtime_verified`. Default quota áp dụng một lần khi tạo user; danh sách rỗng tắt mọi engine. |
+| Giá | `GET/POST /api/admin/prices`; POST nhận `provider`, `model`, `deployment`, `category`, `currency`, `billing_unit_tokens`, `input_rate`, `output_rate`, `cached_input_rate`, `source`, `version`, `effective_at`, `region`, `deployment_type`. Giá là cấu hình append-only, không có rate production mặc định. |
+| Giám sát | `GET /api/admin/runs?limit=&offset=&user_id=&engine=&status=&outcome=&start=&end=` trả `{total,items}`; `GET /api/admin/runs/{id}` trả run, usage, durations, cost và evidence tóm tắt. `GET /api/admin/overview`, `/api/admin/usage`, `/api/admin/costs?group_by=day\|user\|engine\|category` hỗ trợ filter `start`, `end`, `user_id`, `engine`. |
+
+Thời gian là ISO-8601 có timezone; filter `start` inclusive, `end` exclusive. Duration là giây, token là số đếm, cost là decimal string USD ước tính, không phải hóa đơn. `cost` có `completeness` (`complete`, `partial`, `unknown`), `known_subtotal_usd`, `chat_usd`, `embedding_usd`, `unknown_attempts`, `provenance`; partial là subtotal đã biết, không phải tổng đầy đủ. Null biểu thị chưa biết; hiển thị loading khi request đang chạy và unavailable khi null hoặc thiếu evidence, không đổi thành 0. Price provenance chứa version, hiệu lực, nguồn và vùng. Model do provider trả về được lưu trong product mode; attempt không có response có model `unknown`, không tự định giá.
+
+Mã lỗi: 401 thiếu identity, 403 thiếu quyền hoặc account disabled, 404 không có tài nguyên/không thuộc owner, 409 xung đột trạng thái hoặc key, 422 dữ liệu không hợp lệ, 402 hết credit, 503 admission đóng, engine tắt, queue đầy hoặc service chưa sẵn sàng. Settings và user được khóa theo thứ tự settings rồi user; audit commit cùng mutation. Giá thực tế cần owner xác minh trước khi nhập.
+
+### Chạy local cho T3
+
+Chỉ dùng trên máy local tin cậy; server dev có identity giả lập, không đưa lên production hoặc public. Ví dụ sau tạo database disposable riêng và sao lưu trước migration; đổi port nếu 55495 đã được dùng. Chạy từ worktree tích hợp với Python và dependencies trong virtualenv của project:
+
+```bash
+docker run -d --name nl2data-product-dev -e POSTGRES_HOST_AUTH_METHOD=trust \
+  -e POSTGRES_DB=product_dev_disposable -p 127.0.0.1:55495:5432 postgres:16
+docker exec nl2data-product-dev pg_isready -U postgres -d product_dev_disposable
+docker exec nl2data-product-dev pg_dump -U postgres -d product_dev_disposable -Fc > /tmp/product-dev-before-migration.dump
+export NL2DATA_PRODUCT_DEV_DATABASE_URL='postgresql+psycopg://postgres@127.0.0.1:55495/product_dev_disposable'
+PYTHONPATH=. python - <<'PY'
+import os
+from alembic import command
+from alembic.config import Config
+config = Config()
+config.set_main_option("script_location", "migrations")
+config.set_main_option("sqlalchemy.url", os.environ["NL2DATA_PRODUCT_DEV_DATABASE_URL"].replace("%", "%%"))
+command.upgrade(config, "head")
+PY
+PYTHONPATH=. python -m app.product.dev
+```
+
+Server bind `127.0.0.1:8098`, engine `fixture`, profile `fixture`; không gọi Azure hoặc inference trả phí. Gửi header `X-Dev-Identity: admin`, `user` hoặc `other`; gọi `/api/me` với `admin` trước để bootstrap local, rồi `PATCH /api/admin/settings` với `{ "admission_enabled": true, "enabled_engines": ["fixture"] }`. Câu hỏi `clarify`, `refuse`, `fail` và các câu khác kích hoạt fixture tương ứng. Dữ liệu và identity local là synthetic; không dùng database nghiên cứu hoặc credential thật.
+
+### Giá khởi tạo đã được owner xác minh
+
+Sau migration `0040_price_provenance` và sau khi bootstrap ADMIN, chạy `python -m app.product.admin.initial_prices --actor-id <admin-uuid>` với `NL2DATA_APP_DATABASE_URL` trỏ tới database product. Lệnh ghi hai price records và audit trong một transaction, chạy lại an toàn nếu dữ liệu trùng chính xác, từ chối xung đột lịch sử; không dùng Key Vault. Sao lưu database trước migration và trước thao tác dữ liệu. Không tự chạy lệnh này trên database production trong phiên tích hợp.
+
+Pricing set `azure-global-standard-20261209-v1` chứa hai version riêng cho chat và embedding. Provenance trả `pricing_set`, `model_version`, `verification_status`, `verified_on`, `reference_region`, `meter_ids`, `verification_note`, `source`, `effective_at`, `region`, `deployment_type`; embedding là `cross_region_reference`, chat là `region_verified`. `cost.currency` là `USD`; `known_subtotal_usd`, `chat_usd`, `embedding_usd` là decimal strings. `usage.complete` và `cost.completeness` đánh giá coverage dữ liệu và phép tính; không suy ra trạng thái xác minh giá. Cost là ước tính AI, không phải Azure billing hay tổng chi phí hạ tầng.

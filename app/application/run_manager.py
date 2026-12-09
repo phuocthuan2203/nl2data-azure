@@ -185,6 +185,32 @@ class RunManager:
         task.add_done_callback(finished)
         return await asyncio.shield(task)
 
+    async def admit_persisted(self, operation):
+        """Serialize a durable admission and enqueue its newly committed run.
+
+        The callback receives queue capacity and returns (view, is_new) only
+        after committing its transaction. Existing idempotent runs may be returned
+        even when the queue is full. A committed run is recovered on restart.
+        """
+        async def admit():
+            async with self.admission:
+                self._ready()
+                view, is_new = await operation(not self.queue.full())
+                if is_new:
+                    try:
+                        self.queue.put_nowait(view.run_id)
+                    except Exception as exc:
+                        self._fail(exc)
+                        raise RuntimeError("committed admission requires recovery") from exc
+                return view
+
+        return await self._admit(admit())
+
+    @staticmethod
+    def run_view(row: Run) -> RunView:
+        """Convert a persisted run to the public view."""
+        return RunManager._view(row)
+
     async def start(self, owner_id: str, request: StartRequest) -> RunView:
         self._ready()
         if request.engine not in self.engines or request.profile not in self.profiles:

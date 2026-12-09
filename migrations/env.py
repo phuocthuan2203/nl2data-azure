@@ -5,6 +5,7 @@ from sqlalchemy import engine_from_config, pool
 
 from app.persistence.schema import Base
 import app.product.schema  # noqa: F401
+import app.product.admin.schema  # noqa: F401
 
 config = context.config
 

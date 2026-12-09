@@ -1,0 +1,354 @@
+"""Transactional administration and read-only run measurements."""
+from dataclasses import asdict
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from app.application.measurement import summarize_durations, summarize_usage
+from app.contracts.models import RunRecord, TraceSpan, Usage
+from app.persistence.schema import Run, Span, UsageRow
+from app.product.admin.cost import Estimate, Price, aggregate_estimates, estimate_run
+from app.product.admin.schema import AdminSettings, PriceRecord
+from app.product.auth import require_admin
+from app.product.schema import Admission, AuditEvent, Settings, User
+
+
+def _user(user):
+    return {"id": str(user.id), "email": user.email, "role": user.role,
+            "status": user.status, "credits": user.credits, "created_at": user.created_at}
+
+
+def _audit(session, actor, action, subject=None, details=None):
+    session.add(AuditEvent(id=uuid4(), actor_id=actor.user_id, subject_id=subject,
+                           action=action, details=details or {}, created_at=datetime.now(UTC)))
+
+
+def _run(row):
+    action = row.terminal_action
+    outcome = ("answer" if row.status == "COMPLETED" and action == "ANSWER" else
+               "refused" if row.status == "COMPLETED" and action == "REFUSE" else
+               "failed" if row.status == "FAILED" else
+               "other_completed" if row.status == "COMPLETED" else row.status.lower())
+    return {"run_id": str(row.run_id), "user_id": row.owner_id, "status": row.status,
+            "outcome": outcome, "engine": row.context.get("engine"),
+            "created_at": row.created_at, "completed_at": row.completed_at,
+            "outcome_reason": row.outcome_reason, "error": row.error}
+
+
+class AdminService:
+    def __init__(self, engine, supported_engines, *, effective_runtime_verified=False):
+        self.sessions = async_sessionmaker(engine, expire_on_commit=False)
+        self.supported_engines = frozenset(supported_engines)
+        self.effective_runtime_verified = effective_runtime_verified
+
+    async def _actor(self, session, principal, *, lock=False):
+        require_admin(principal)
+        statement = select(User).where(User.id == principal.user_id)
+        if lock:
+            statement = statement.with_for_update()
+        user = await session.scalar(statement)
+        if user is None or user.role != "ADMIN" or user.status != "ACTIVE":
+            raise HTTPException(403, "Administrator required")
+
+    async def _lock_settings(self, session):
+        await session.execute(insert(Settings).values(id=1, admission_enabled=False,
+                              bootstrap_user_id=None).on_conflict_do_nothing())
+        return await session.scalar(select(Settings).where(Settings.id == 1).with_for_update())
+
+    async def users(self, principal, *, limit=50, offset=0, status=None, role=None, search=None):
+        async with self.sessions() as session:
+            await self._actor(session, principal)
+            query = select(User)
+            if status:
+                query = query.where(User.status == status)
+            if role:
+                query = query.where(User.role == role)
+            if search:
+                query = query.where(User.email.ilike("%" + search + "%"))
+            total = await session.scalar(select(func.count()).select_from(query.subquery()))
+            rows = (await session.scalars(query.order_by(User.created_at, User.id).offset(offset).limit(limit))).all()
+            return {"total": total, "items": [_user(u) for u in rows]}
+
+    async def user(self, principal, user_id):
+        async with self.sessions() as session:
+            await self._actor(session, principal)
+            user = await session.get(User, user_id)
+            if user is None:
+                raise HTTPException(404, "User not found")
+            return _user(user)
+
+    async def change_user(self, principal, user_id, *, role=None, status=None,
+                          credits=None, credit_delta=None):
+        if role is not None and role not in ("ADMIN", "USER"):
+            raise HTTPException(422, "Invalid role")
+        if status is not None and status not in ("ACTIVE", "DISABLED", "REMOVED"):
+            raise HTTPException(422, "Unsupported status")
+        if credits is not None and credit_delta is not None:
+            raise HTTPException(422, "Specify either credits or delta")
+        async with self.sessions.begin() as session:
+            await self._lock_settings(session)
+            await self._actor(session, principal, lock=True)
+            user = await session.scalar(select(User).where(User.id == user_id).with_for_update())
+            if user is None:
+                raise HTTPException(404, "User not found")
+            if user.status == "REMOVED":
+                raise HTTPException(409, "Removed account cannot be modified")
+            if user.status == "DISABLED" and status == "ACTIVE":
+                raise HTTPException(409, "Reactivation policy not established")
+            old = _user(user)
+            new_role = role or user.role
+            new_status = status or user.status
+            if user.role == "ADMIN" and user.status == "ACTIVE" and (new_role != "ADMIN" or new_status != "ACTIVE"):
+                count = await session.scalar(select(func.count()).select_from(User).where(
+                    User.role == "ADMIN", User.status == "ACTIVE"))
+                if count <= 1:
+                    raise HTTPException(409, "Last active administrator")
+            new_credits = credits if credits is not None else user.credits + (credit_delta or 0)
+            if new_credits < 0 or new_credits > 2147483647:
+                raise HTTPException(422, "Invalid credit balance")
+            user.role, user.status, user.credits = new_role, new_status, new_credits
+            changes = {key: {"before": old[key], "after": getattr(user, key)}
+                       for key in ("role", "status", "credits") if old[key] != getattr(user, key)}
+            if changes:
+                _audit(session, principal, "admin.user.update", user.id, changes)
+            return _user(user)
+
+    async def settings(self, principal):
+        async with self.sessions() as session:
+            await self._actor(session, principal)
+            shared = await session.get(Settings, 1)
+            config = await session.get(AdminSettings, 1)
+            return {"admission_enabled": shared.admission_enabled if shared else False,
+                    "initial_credits": config.initial_credits if config else 30,
+                    "enabled_engines": config.enabled_engines if config else [],
+                    "supported_engines": sorted(self.supported_engines),
+                    "effective_runtime_verified": self.effective_runtime_verified}
+
+    async def change_settings(self, principal, *, admission_enabled=None, initial_credits=None,
+                              enabled_engines=None):
+        if initial_credits is not None and not 0 <= initial_credits <= 2147483647:
+            raise HTTPException(422, "Invalid initial credits")
+        if enabled_engines is not None and (len(set(enabled_engines)) != len(enabled_engines)
+                or not set(enabled_engines) <= self.supported_engines):
+            raise HTTPException(422, "Unsupported engines")
+        async with self.sessions.begin() as session:
+            shared = await self._lock_settings(session)
+            await self._actor(session, principal, lock=True)
+            config = await session.get(AdminSettings, 1)
+            if config is None:
+                config = AdminSettings(id=1, initial_credits=30, enabled_engines=[])
+                session.add(config)
+            before = {"admission_enabled": shared.admission_enabled,
+                      "initial_credits": config.initial_credits, "enabled_engines": config.enabled_engines}
+            if admission_enabled is not None:
+                shared.admission_enabled = admission_enabled
+            if initial_credits is not None:
+                config.initial_credits = initial_credits
+            if enabled_engines is not None:
+                config.enabled_engines = sorted(enabled_engines)
+            after = {"admission_enabled": shared.admission_enabled,
+                     "initial_credits": config.initial_credits, "enabled_engines": config.enabled_engines}
+            if before != after:
+                _audit(session, principal, "admin.settings.update", details={"before": before, "after": after})
+            return after
+
+    async def add_price(self, principal, price: Price):
+        if price.provider != "azure":
+            raise HTTPException(422, "Azure price required")
+        async with self.sessions.begin() as session:
+            await self._lock_settings(session)
+            await self._actor(session, principal, lock=True)
+            if await session.get(PriceRecord, price.version):
+                raise HTTPException(409, "Price version already exists")
+            duplicate_effective = await session.scalar(select(PriceRecord.version).where(
+                PriceRecord.provider == price.provider, PriceRecord.model == price.model,
+                PriceRecord.deployment == price.deployment, PriceRecord.category == price.category,
+                PriceRecord.effective_at == price.effective_at).limit(1))
+            if duplicate_effective:
+                raise HTTPException(409, "Price effective time already exists")
+            existing = await session.scalar(select(PriceRecord.version).where(
+                PriceRecord.provider == price.provider, PriceRecord.model == price.model,
+                PriceRecord.deployment == price.deployment, PriceRecord.category == price.category).limit(1))
+            if existing and price.effective_at < datetime.now(UTC):
+                raise HTTPException(409, "Historical pricing cannot be revised")
+            session.add(PriceRecord(**asdict(price)))
+            _audit(session, principal, "admin.price.create", details={"version": price.version})
+        return asdict(price)
+
+    @staticmethod
+    async def _prices(session):
+        rows = (await session.scalars(select(PriceRecord))).all()
+        return [Price(**{key: tuple(value) if key == "meter_ids" and value is not None else value
+                         for key in Price.__dataclass_fields__
+                         for value in [getattr(row, key)]}) for row in rows]
+
+    @staticmethod
+    def _run_query(*, user_id=None, engine=None, status=None, outcome=None, start=None, end=None):
+        query = select(Run).where(select(Admission.run_id).where(Admission.run_id == Run.run_id).exists())
+        if user_id:
+            query = query.where(Run.owner_id == str(user_id))
+        if engine:
+            query = query.where(Run.context["engine"].as_string() == engine)
+        if status:
+            query = query.where(Run.status == status)
+        if outcome == "answer":
+            query = query.where(Run.status == "COMPLETED", Run.terminal_action == "ANSWER")
+        elif outcome == "refused":
+            query = query.where(Run.status == "COMPLETED", Run.terminal_action == "REFUSE")
+        elif outcome == "failed":
+            query = query.where(Run.status == "FAILED")
+        if start:
+            query = query.where(Run.created_at >= start)
+        if end:
+            query = query.where(Run.created_at < end)
+        return query
+
+    async def runs(self, principal, *, limit=50, offset=0, **filters):
+        async with self.sessions() as session:
+            await self._actor(session, principal)
+            query = self._run_query(**filters)
+            total = await session.scalar(select(func.count()).select_from(query.subquery()))
+            rows = (await session.scalars(query.order_by(Run.created_at.desc(), Run.run_id)
+                                          .offset(offset).limit(limit))).all()
+            return {"total": total, "items": [_run(row) for row in rows]}
+
+    async def _measurement(self, session, row, prices):
+        span_rows = (await session.scalars(select(Span).where(Span.run_id == row.run_id))).all()
+        usage_rows = (await session.scalars(select(UsageRow).where(UsageRow.run_id == row.run_id))).all()
+        spans = [TraceSpan.model_validate(s.data) for s in span_rows]
+        usages = [Usage.model_validate(u.data) for u in usage_rows]
+        attempt_ids = {str(u.invocation_id) for u in usages}
+        missing_events = any(e.name == "attempt" and e.payload.get("invocation_id") not in attempt_ids
+                             for s in spans if s.operation == "model.invoke" for e in s.events)
+        complete = row.status in ("COMPLETED", "FAILED") and not missing_events
+        estimate = estimate_run(row.run_id, spans, usages, prices, evidence_complete=complete)
+        record = RunRecord(context=row.context, status=row.status, initial_action=row.initial_action,
+                           terminal_action=row.terminal_action, outcome_reason=row.outcome_reason,
+                           created_at=row.created_at, completed_at=row.completed_at)
+        durations = summarize_durations(record, spans, row.completed_at or datetime.now(UTC))
+        usage = summarize_usage(spans, usages).model_dump(mode="json")
+        # Cost is calculated from versioned T4 prices, not legacy adapter fields.
+        for key in ("estimated_cost", "pricing_versions", "unknown_cost_attempts"):
+            usage.pop(key)
+        usage["complete"] = complete and bool(spans) and usage["incomplete_invocations"] == 0 and usage["unknown_kind_invocations"] == 0 and usage["unknown_kind_attempts"] == 0 and usage["unknown_status_attempts"] == 0 and usage["unknown_input_token_attempts"] == 0 and usage["unknown_output_token_attempts"] == 0 and usage["unknown_cached_token_attempts"] == 0
+        if not complete or not any(s.operation == "model.invoke" for s in spans):
+            for key in ("input_tokens", "output_tokens", "cached_tokens"):
+                usage[key] = None
+        return {"run": _run(row), "usage": usage,
+                "durations": durations.model_dump(mode="json"), "cost": asdict(estimate),
+                "evidence": [{"span_id": str(s.span_id), "operation": s.operation,
+                              "component": s.component, "kind": s.attributes.get("kind") if s.operation == "model.invoke" else None, "status": s.status,
+                              "started_at": s.started_at, "ended_at": s.ended_at,
+                              "error_code": s.error.code if s.error else None} for s in spans]}
+
+    async def run_detail(self, principal, run_id, *, owner_only=False):
+        async with self.sessions() as session:
+            if owner_only:
+                from app.product.auth import require_active
+                require_active(principal)
+                user = await session.get(User, principal.user_id)
+                if user is None or user.status != "ACTIVE":
+                    raise HTTPException(403, "Account unavailable")
+            else:
+                await self._actor(session, principal)
+            query = self._run_query().where(Run.run_id == run_id)
+            if owner_only:
+                query = query.where(Run.owner_id == principal.owner_id)
+            row = await session.scalar(query)
+            if row is None:
+                raise HTTPException(404, "Run not found")
+            return await self._measurement(session, row, await self._prices(session))
+
+    async def overview(self, principal, *, start=None, end=None, user_id=None, engine=None):
+        async with self.sessions() as session:
+            await self._actor(session, principal)
+            users = await session.scalar(select(func.count()).select_from(User))
+            active = await session.scalar(select(func.count()).select_from(User).where(User.status == "ACTIVE"))
+            rows = (await session.scalars(self._run_query(start=start, end=end, user_id=user_id,
+                                                         engine=engine))).all()
+            prices = await self._prices(session)
+            measurements = [await self._measurement(session, row, prices) for row in rows]
+            outcomes, engines = {}, {}
+            durations = []
+            observations = {}
+            for item in measurements:
+                for span in item["evidence"]:
+                    if span["status"] not in ("success", "error") or span["ended_at"] is None:
+                        continue
+                    if span["operation"] == "model.invoke":
+                        dependency = span["kind"] if span["kind"] in ("chat", "embedding") else None
+                    else:
+                        dependency = span["component"] if span["component"] in ("sql", "retrieval") else None
+                    if dependency and (dependency not in observations or span["ended_at"] > observations[dependency]["observed_at"]):
+                        observations[dependency] = {"status": span["status"], "observed_at": span["ended_at"]}
+                run = item["run"]
+                outcomes[run["outcome"]] = outcomes.get(run["outcome"], 0) + 1
+                name = run["engine"] or "unknown"
+                engines[name] = engines.get(name, 0) + 1
+                duration = item["durations"]["processing_seconds"]
+                if duration is not None:
+                    durations.append(duration)
+            durations.sort()
+            def percentile(p):
+                if not durations:
+                    return None
+                from math import ceil
+                return durations[max(0, ceil(len(durations) * p) - 1)]
+            usage_fields = ("chat_invocations", "chat_attempts", "embedding_invocations",
+                            "embedding_attempts", "failed_attempts", "retries")
+            counts = {key: sum(item["usage"][key] for item in measurements) for key in usage_fields}
+            counts["complete_runs"] = sum(item["usage"]["complete"] for item in measurements)
+            counts["total_runs"] = len(measurements)
+            tokens = {}
+            for key in ("input_tokens", "output_tokens", "cached_tokens"):
+                values = [item["usage"][key] for item in measurements]
+                tokens[key] = sum(values) if all(v is not None for v in values) else None
+            estimates = [Estimate(**(item["cost"] | {"provenance": tuple(
+                Price(**(p | {"meter_ids": tuple(p["meter_ids"]) if p.get("meter_ids") is not None else None}))
+                for p in item["cost"]["provenance"])})) for item in measurements]
+            return {"users": {"total": users, "active": active}, "questions": len(rows),
+                    "outcomes": outcomes, "engines": engines, "usage": counts | tokens,
+                    "processing_seconds": {"mean": sum(durations) / len(durations) if durations else None,
+                                           "p50": percentile(.5), "p95": percentile(.95),
+                                           "known_runs": len(durations), "total_runs": len(rows)},
+                    "cost": asdict(aggregate_estimates(estimates)),
+                    "dependency_health": {name: observations.get(name, {"status": "unknown", "observed_at": None})
+                                          for name in ("chat", "embedding", "sql", "retrieval")}}
+
+    async def costs(self, principal, *, group_by="day", start=None, end=None, user_id=None, engine=None):
+        async with self.sessions() as session:
+            await self._actor(session, principal)
+            rows = (await session.scalars(self._run_query(start=start, end=end, user_id=user_id,
+                                                         engine=engine))).all()
+            prices = await self._prices(session)
+            groups = {}
+            for row in rows:
+                item = await self._measurement(session, row, prices)
+                c = item["cost"]
+                estimate = Estimate(**(c | {"provenance": tuple(Price(**(p | {"meter_ids": tuple(p["meter_ids"]) if p.get("meter_ids") is not None else None}))
+                    for p in c["provenance"])}))
+                if group_by == "category":
+                    for category in ("chat", "embedding"):
+                        amount = getattr(estimate, category + "_usd")
+                        if amount is None and estimate.completeness == "complete":
+                            from decimal import Decimal
+                            amount = Decimal(0)
+                        category_estimate = Estimate(
+                            estimate.completeness if amount is not None else "unknown", amount,
+                            amount if category == "chat" else None,
+                            amount if category == "embedding" else None,
+                            estimate.unknown_attempts,
+                            tuple(p for p in estimate.provenance if p.category == category))
+                        groups.setdefault(category, []).append(category_estimate)
+                else:
+                    key = (row.created_at.astimezone(UTC).date().isoformat() if group_by == "day"
+                           else row.owner_id if group_by == "user" else row.context.get("engine") or "unknown")
+                    groups.setdefault(key, []).append(estimate)
+            return {"group_by": group_by, "items": [{"key": key, "runs": len(values),
+                    "cost": asdict(aggregate_estimates(values))}
+                    for key, values in sorted(groups.items())],
+                    "cost_kind": "estimated_ai_consumption_usd"}
