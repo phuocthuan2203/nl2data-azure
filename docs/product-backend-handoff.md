@@ -19,15 +19,20 @@ Trạng thái: nền tảng cục bộ; chưa phải runtime production. Researc
 
 ## Ownership và đường khởi chạy
 
-Mỗi worker bắt đầu bằng `cd /tmp/nl2data-product-t1` (hoặc `-t2`, `-t4`) rồi khởi chạy Codex tại đó với assignment tương ứng dưới đây. Không chạy đồng thời trên cùng worktree. Các đường dẫn dưới đây là độc quyền, gồm test và migration có prefix tương ứng; file khác chỉ đọc. Không sửa manifest chung; báo dependency cho coordinator. Commit Conventional Commit trên branch của mình, không push. Tất cả test dùng synthetic, không truy cập evaluator hoặc Azure.
+Mỗi worker bắt đầu bằng `cd /tmp/nl2data-product-t1` (hoặc `-t2`, `-t3`, `-t4`) rồi khởi chạy Codex tại đó với assignment tương ứng dưới đây. Không chạy đồng thời trên cùng worktree. Các đường dẫn dưới đây là độc quyền, gồm test và migration có prefix tương ứng; file khác chỉ đọc. Không sửa manifest chung; báo dependency cho coordinator. Commit Conventional Commit trên branch của mình, không push. Tất cả test dùng synthetic, không truy cập evaluator hoặc Azure.
 
 | Worker | File độc quyền | Nhiệm vụ và kiểm thử |
 |---|---|---|
 | T1 | `app/product/identity/`, `app/product/users/`, `tests/product/t1/`, `migrations/versions/0010_*.py` | Easy Auth adapter, local test override, user lifecycle và FastAPI dependencies, bootstrap một lần theo hợp đồng. Kiểm thử forged header/bypass, thiếu/sai verified claims, subject binding, race bootstrap, user mới chỉ cấp 30, persisted role, disabled/removed và test injection không thể dùng production. |
 | T2 | `app/product/admission/`, `app/product/history/`, `tests/product/t2/`, `migrations/versions/0020_*.py` | Atomic admission, idempotency, ownership và history; tích hợp `RunManager` qua interface và thay đổi shared manager do coordinator thực hiện theo patch đề xuất, không sửa trực tiếp. Kiểm thử PostgreSQL concurrency, duplicate khác/cùng payload, hết quota, switch/disable race, rollback, restart/enqueue recovery, owner isolation, clarification miễn phí, năm run và invalid request. |
+| T3 | `app/product/ui/`, `app/web/templates/product/`, `app/web/static/product/`, `tests/product/t3/` | Thiết kế User Side và Admin Side cùng owner; chỉ triển khai production UI sau khi owner phê duyệt wireframe rõ ràng. Dùng FastAPI, Jinja2, HTMX và Bootstrap 5. Kiểm thử luồng UI, accessibility, trạng thái lỗi và owner isolation qua fixture synthetic. |
 | T4 | `app/product/admin/`, `tests/product/t4/`, `migrations/versions/0030_*.py` | Admin service/router cho user CRUD mềm, role, credit grant, config, switch, monitoring và aggregate usage. Kiểm thử admin guard, audit atomically, history khi remove, concurrent grant/admission, unknown usage/cost, latency và các filter. Không sửa schema chung hay tích hợp router vào `app.main`. |
 
 T1, T2 và T4 có thể triển khai độc lập trên fixture của contracts; tích hợp thực phụ thuộc T1 resolver, T2 admission và coordinator nối runtime. Không áp dụng migrations trên database chung khi chưa backup. T4 không sở hữu admin bootstrap marker. T2 và T4 phối hợp semantics transaction qua contract, không chia sẻ file.
+
+## Ranh giới tích hợp T3
+
+T3 tiếp tục thảo luận thiết kế hiện có với owner; worktree mới không chuyển hoặc thay đổi phiên đó. Worktree T3 là `/tmp/nl2data-product-t3`, nhánh `product/t3` bắt đầu tại `c76f356`; đọc bản bàn giao cập nhật từ worktree tích hợp tại `/tmp/nl2data-product-integration/docs/product-backend-handoff.md`. Sau khi owner phê duyệt wireframe, T3 sở hữu các đường dẫn UI trong bảng trên; không sửa `app/main.py`, router nghiên cứu, backend T1/T2/T4, schema, migration hoặc contract chung. Coordinator nối router và xử lý thay đổi file chung. T3 dùng fixture theo contract bên dưới trong khi backend chưa tích hợp; acceptance tích hợp phụ thuộc T1 authentication, T2 admission/history, T4 admin API và coordinator composition. Không coi fixture là xác minh production.
 
 ## Giao diện cho T3
 
