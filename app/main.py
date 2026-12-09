@@ -23,7 +23,7 @@ from app.engines.proposed import ProposedEngine
 from app.integrations.llm import AzureModels, azure_client
 from app.integrations.gremlin.adapter import CosmosTraversal, DriverTransport
 from app.integrations.search.adapter import API_VERSION, EvidenceSearchRetriever, SearchConfig
-from app.integrations.search.transport import SEARCH_MAX_ATTEMPTS, AzureRestTransport
+from app.integrations.search.transport import SEARCH_MAX_ATTEMPTS, SEARCH_TRANSPORT_CONCURRENCY, AzureRestTransport
 from app.integrations.sql.executor import ExecutorConfig, PostgresSqlExecutor
 from app.knowledge.graph.projection import project
 from app.knowledge.graph.retrieval import SEARCH_CONCURRENCY, EvidenceGraphRetriever, GraphRetriever, RetrievalConfig
@@ -132,8 +132,9 @@ def create_app():
         chat_deployment="gpt-4.1-mini", embedding_deployment="text-embedding-3-small" if mode == "hybrid" else None,
         model_max_attempts=2, model_timeout_seconds=30,
         search={**asdict(search_config), "transport_max_attempts": SEARCH_MAX_ATTEMPTS,
+                "transport_concurrency": SEARCH_TRANSPORT_CONCURRENCY,
                 "transport_timeout_seconds": transport.timeout_seconds} if mode == "hybrid" else {},
-        graph=asdict(graph_config) if graph_mode != "disabled" else {},
+        graph={**asdict(graph_config), "search_concurrency": SEARCH_CONCURRENCY} if graph_mode != "disabled" else {},
         sql={"max_rows": executor_config.max_rows, "max_bytes": executor_config.max_bytes,
              "max_timeout_seconds": executor_config.max_timeout_seconds},
         retrieval={"baseline_max_items": 10, "proposed_max_items": 20, "token_budget": 4000})

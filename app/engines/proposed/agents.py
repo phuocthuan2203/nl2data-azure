@@ -8,7 +8,7 @@ from agent_framework import Agent, BaseChatClient, ChatResponse, Message
 from app.contracts.models import ModelRequest
 from app.integrations.llm.prompt import PromptTemplate
 
-from .models import IntentAssessment, Plan, Validation
+from .models import Decision, IntentAssessment, Plan, Validation
 
 
 class FoundationChatClient(BaseChatClient):
@@ -49,7 +49,10 @@ class StructuredAgent:
         self.client.last_usage = None
         response = await self.agent.run(json.dumps(context, ensure_ascii=False),
                                         options={"response_format": self.output_type})
-        return self.output_type.model_validate_json(response.text)
+        result = self.output_type.model_validate_json(response.text)
+        if isinstance(result, Plan) and result.decision == Decision.PROCEED and not result.requirements:
+            raise ValueError("Proceeding plan requires a requirement inventory")
+        return result
 
 
 def make_agents(model, run_id, prompt_dir="prompts/proposed"):

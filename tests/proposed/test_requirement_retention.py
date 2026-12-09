@@ -139,3 +139,18 @@ def test_scripted_false_supported_assessments_remain_an_unresolved_limit():
     board, _, _, _ = exercise([CASES[1][1]], ["ACCEPT"])
     assert values(board.execution_outcomes[0]) != [("South", 20), ("North", 10)]
     assert board.stage == "validated"
+
+
+def test_new_proceeding_plan_requires_requirement_inventory():
+    from app.engines.proposed.agents import make_agents
+
+    class Model:
+        async def invoke_typed(self, request, output_type):
+            return Plan(decision="PROCEED", sql=CORRECT, reason="fixture"), None
+
+    async def run():
+        _, planner = make_agents(Model(), context().run_id)
+        with pytest.raises(ValueError, match="requirement inventory"):
+            await planner.run({"question": "fixture"})
+
+    asyncio.run(run())

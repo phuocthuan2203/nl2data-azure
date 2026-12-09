@@ -60,6 +60,8 @@ Một invocation là một span `model.invoke`; một attempt là một bản gh
 
 Khi một model attempt đang chờ bị hủy, adapter ghi attempt `unknown` trước khi truyền cancellation; kết quả provider, token và chi phí vẫn chưa biết. Đây là trạng thái thiếu kết quả quan sát được, không phải xác nhận provider thất bại hay xác nhận không phát sinh phí. Nếu lưu evidence bị gián đoạn hoặc lỗi, không thể bảo đảm attempt đã được ghi.
 
+Persistence khóa run trước khi ghi candidate, span hoặc usage và từ chối ghi mới sau `COMPLETED` hoặc `FAILED`; do đó tác vụ đến muộn không thể thay đổi evidence terminal. Điều này không bảo đảm đóng được span nếu tác vụ không hợp tác hoặc lưu evidence thất bại trước terminal.
+
 `estimated_cost` chỉ có khi mọi attempt có cost và pricing version, đồng thời telemetry đủ để phân loại. `pricing_versions` liệt kê version được ghi; `unknown_cost_attempts` đếm attempt thiếu cost/version. `Pricing` hiện hỗ trợ phép tính `Decimal` xác định với rate theo triệu token và giá cached tùy chọn; cấu hình ứng dụng hiện không có bảng giá Azure đã xác minh, do đó cost thực tế chưa khả dụng. Rate tổng hợp trong test không phải giá Azure; estimated cost không phải billed cost.
 
 `sql.execute` là span con của span engine, đo từ ngay trước đến ngay sau lời gọi executor; attributes chứa candidate ID và result ID, event `sql_execution` ghi outcome. Span `error` phản ánh ngoại lệ hoặc hủy; outcome được executor trả về, bao gồm `TIMEOUT`, nằm trong event. Result ID trong span có thể chưa có record result nếu lời gọi bị hủy. Các event interpretation/plan vẫn theo chính sách public hiện hành.

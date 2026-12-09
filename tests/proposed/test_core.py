@@ -39,7 +39,7 @@ class Model:
         if output_type is IntentAssessment:
             return IntentAssessment(decision=self.decision, intent="sum amounts",
                                     knowledge_needs=("amount meaning",), reason="test"), None
-        return Plan(decision="PROCEED", sql=self.sql, reason="test"), None
+        return Plan(decision="PROCEED", sql=self.sql, reason="test", requirements=("total amount",)), None
 
 
 def context():
@@ -181,7 +181,7 @@ def test_shared_azure_adapter_records_model_usage():
         if len(requests) == 1:
             content = '{"decision":"PROCEED","intent":"total","knowledge_needs":["amount"],"reason":"ok"}'
         else:
-            content = '{"decision":"PROCEED","sql":"SELECT sum(amount) FROM example","reason":"ok"}'
+            content = '{"decision":"PROCEED","sql":"SELECT sum(amount) FROM example","reason":"ok","requirements":["total amount"]}'
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
             refusal=None, content=content), finish_reason="stop")],
             usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5), _request_id="synthetic")
