@@ -7,6 +7,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
+from app.application.deadline import run_deadline
 from app.integrations.search.adapter import API_VERSION
 
 
@@ -38,11 +39,27 @@ class AzureRestTransport:
         self.url = f"{endpoint.rstrip('/')}/indexes('{quote(index_name, safe='')}')/docs/search.post.search?api-version={API_VERSION}"
         self.get_bearer_token = get_bearer_token
         self.timeout_seconds = timeout_seconds
+        self._slots = asyncio.Semaphore(4)
 
     async def search(self, body: dict) -> dict:
-        return await asyncio.to_thread(self._search, body)
+        await self._slots.acquire()
+        deadline = run_deadline.get()
+        remaining = None if deadline is None else deadline - asyncio.get_running_loop().time()
+        if remaining is not None and remaining <= 0:
+            self._slots.release()
+            raise TimeoutError("run deadline exhausted")
+        timeout = self.timeout_seconds if remaining is None else min(self.timeout_seconds, remaining)
+        task = asyncio.create_task(asyncio.to_thread(self._search, body, timeout))
 
-    def _search(self, body: dict) -> dict:
+        def release(completed):
+            self._slots.release()
+            if not completed.cancelled():
+                completed.exception()  # Observe failures even if the caller was cancelled.
+
+        task.add_done_callback(release)
+        return await asyncio.shield(task)
+
+    def _search(self, body: dict, timeout: float) -> dict:
         token = self.get_bearer_token()
         if not isinstance(token, str) or not token:
             raise SearchTransportError("Search bearer credential unavailable")
@@ -53,7 +70,7 @@ class AzureRestTransport:
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
         )
         try:
-            with urlopen(request, timeout=self.timeout_seconds) as response:
+            with urlopen(request, timeout=timeout) as response:
                 return json.load(response)
         except HTTPError as error:
             raise SearchTransportError(f"Search returned HTTP {error.code}") from None

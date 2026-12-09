@@ -6,4 +6,6 @@ Thuật toán, giới hạn và ngữ nghĩa ngân sách được mô tả trong
 
 Mặc định lấy tối đa năm seed mỗi need và mười hai seed tổng cộng theo vòng xen kẽ. Hub vượt giới hạn không được mở reverse mapping, nhưng vẫn được duyệt các FK trong giới hạn. Seed hoặc candidate không đồng nghĩa với knowledge đã chọn hay model đã nhận; chỉ context đã chọn được chuyển tiếp. Giới hạn có thể làm một số need không có seed hoặc group không vừa; không coi retrieval thành công là coverage đã được chứng minh.
 
+Các truy vấn Search độc lập chạy tối đa bốn lượt đồng thời, với giới hạn chung giữa các run Proposed trong một process; thứ tự gộp, query, rank và budget giữ nguyên. Khi một lượt lỗi, retrieval thất bại và các lượt còn lại được hủy; tác vụ Search đồng bộ đã bắt đầu có thể còn chạy đến timeout transport và vẫn giữ slot đến khi kết thúc. Evidence ghi span `search.transport` và event `graph_transport` gồm số lượt, lỗi và thời gian tại adapter graph; đây không phải phép đo riêng thời gian dịch vụ Cosmos. Thời gian span lồng nhau không được cộng thành wall-clock.
+
 Fixture không chứng minh chất lượng retrieval trên tập development hay Azure live. Cần owner cấp E3/E4, quyền và chi phí trước khi chạy Search/Gremlin thực; kiểm KT-03–07 và đánh giá độc lập theo kế hoạch. Dependency Gremlin và giới hạn driver được ghi tại [hướng dẫn adapter](../../integrations/gremlin/README.md).

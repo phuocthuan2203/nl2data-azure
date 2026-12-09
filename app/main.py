@@ -26,7 +26,7 @@ from app.integrations.search.adapter import API_VERSION, EvidenceSearchRetriever
 from app.integrations.search.transport import AzureRestTransport
 from app.integrations.sql.executor import ExecutorConfig, PostgresSqlExecutor
 from app.knowledge.graph.projection import project
-from app.knowledge.graph.retrieval import EvidenceGraphRetriever, GraphRetriever, RetrievalConfig
+from app.knowledge.graph.retrieval import SEARCH_CONCURRENCY, EvidenceGraphRetriever, GraphRetriever, RetrievalConfig
 from app.knowledge.graph.store import MemoryGraph
 from app.persistence.store import Store
 from app.web.routes import web_router
@@ -105,12 +105,14 @@ def create_app():
     profile_name = "interactive"
     prompt_version = baseline.prompt.version
     if graph_mode != "disabled":
+        graph_search_slots = asyncio.Semaphore(SEARCH_CONCURRENCY)
         if graph_mode == "fixture":
             graph = MemoryGraph(project())
 
         def graph_retrieval(recorder):
             retriever = GraphRetriever(retrieval(recorder), graph,
-                                       lambda value: len(encoding.encode(value)), graph_config)
+                                       lambda value: len(encoding.encode(value)), graph_config,
+                                       search_slots=graph_search_slots)
             return EvidenceGraphRetriever(retriever, recorder)
 
         engines["proposed"] = ProposedEngine(store=store, model_factory=models,

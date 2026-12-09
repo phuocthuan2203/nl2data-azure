@@ -235,7 +235,8 @@ class EvidenceSearchRetriever:
             "implementation_version": self.implementation_version
         }) as span:
             retriever = AzureSearchRetriever(
-                self.transport, self.embedder_for_span(span.span_id), self.recorder.run_id,
+                _EvidenceTransport(self.transport, self.recorder, span.span_id),
+                self.embedder_for_span(span.span_id), self.recorder.run_id,
                 self.count_tokens, self.config, self.mode,
             )
             result = await retriever.retrieve(request)
@@ -248,3 +249,20 @@ class EvidenceSearchRetriever:
                 "limits_reached": list(result.limits_reached),
             })
             return result
+
+
+class _EvidenceTransport:
+    def __init__(self, transport, recorder, parent_span_id):
+        self.transport, self.recorder, self.parent_span_id = transport, recorder, parent_span_id
+
+    async def search(self, body):
+        async with self.recorder.span("search.transport", parent_span_id=self.parent_span_id) as span:
+            try:
+                return await self.transport.search(body)
+            except Exception as exc:
+                from app.integrations.search.transport import SearchTransportError
+
+                category = ("search_transport" if isinstance(exc, SearchTransportError) else
+                            "timeout" if isinstance(exc, TimeoutError) else "other")
+                span.event("search_error", {"category": category})
+                raise

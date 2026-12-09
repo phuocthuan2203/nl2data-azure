@@ -1,7 +1,9 @@
 """Search-seeded, directed graph retrieval with bounded prerequisite closure."""
 
+import asyncio
 import json
 import re
+import time
 from collections import deque
 from dataclasses import dataclass
 from fractions import Fraction
@@ -13,6 +15,33 @@ from app.knowledge.context import knowledge_tokens
 
 def _json(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+SEARCH_CONCURRENCY = 4
+
+
+async def _search_seeds(search, requests, slots, seed_limit):
+    """Run a bounded window, consuming results and failures in request order."""
+    async def retrieve(request):
+        async with slots:
+            result = await search.retrieve(request)
+            if len(result.items) > seed_limit or len({item.knowledge_id for item in result.items}) != len(result.items):
+                raise ValueError("Invalid search seed response")
+            return result
+
+    results = []
+    for start in range(0, len(requests), SEARCH_CONCURRENCY):
+        tasks = [asyncio.create_task(retrieve(request))
+                 for request in requests[start:start + SEARCH_CONCURRENCY]]
+        try:
+            for task in tasks:
+                results.append(await task)
+        finally:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+    return results
 
 
 @dataclass(frozen=True)
@@ -45,8 +74,9 @@ class DetailedRetrieval:
 
 
 class GraphRetriever:
-    def __init__(self, search, graph: GraphStore, count_tokens, config=RetrievalConfig()):
+    def __init__(self, search, graph: GraphStore, count_tokens, config=RetrievalConfig(), *, search_slots=None):
         self.search, self.graph, self.count_tokens, self.config = search, graph, count_tokens, config
+        self.search_slots = search_slots if search_slots is not None else asyncio.Semaphore(SEARCH_CONCURRENCY)
 
     async def retrieve(self, request):
         return (await self.retrieve_detailed(request)).result
@@ -61,21 +91,25 @@ class GraphRetriever:
         needs = request.needs or (request.question,)
         search_words = {word for word in re.findall(r"[a-z0-9]+", " ".join((request.question, *needs)).lower()) if len(word) >= 4 and word not in {"what", "which", "that", "with", "from", "show", "need", "original", "question"}}
         evidence, queries, limits, missing, results = [], [], [], [], []
+        requests, lane_counts = [], []
         for need in needs:
             search_request = request.model_copy(update={
                 "question": f"{request.question}\nKnowledge need: {need}" if request.needs else request.question,
                 "needs": (), "max_items": cfg.seeds_per_need, "token_budget": 2**31 - 1,
             })
-            result = await self.search.retrieve(search_request)
-            if len(result.items) > cfg.seeds_per_need or len({item.knowledge_id for item in result.items}) != len(result.items):
-                raise ValueError("Invalid search seed response")
+            requests.append(search_request)
+            focused = request.needs and need.strip().casefold() != request.question.strip().casefold()
+            if focused:
+                requests.append(search_request.model_copy(update={"question": need}))
+            lane_counts.append(2 if focused else 1)
+        search_results = iter(await _search_seeds(self.search, requests, self.search_slots, cfg.seeds_per_need))
+        for need, lane_count in zip(needs, lane_counts):
+            result = next(search_results)
             queries.extend(result.queries)
             limits.extend(result.limits_reached)
             lanes = [result.items]
-            if request.needs and need.strip().casefold() != request.question.strip().casefold():
-                focused = await self.search.retrieve(search_request.model_copy(update={"question": need}))
-                if len(focused.items) > cfg.seeds_per_need or len({item.knowledge_id for item in focused.items}) != len(focused.items):
-                    raise ValueError("Invalid search seed response")
+            if lane_count == 2:
+                focused = next(search_results)
                 lanes.append(focused.items)
                 queries.extend(focused.queries)
                 limits.extend(focused.limits_reached)
@@ -436,7 +470,16 @@ class EvidenceGraphRetriever:
 
     async def retrieve_detailed(self, request, previous=None):
         async with self.recorder.span("graph_retrieval", attributes={"target": request.target, "knowledge_version": request.knowledge_version}) as span:
-            detailed = await self.retriever.retrieve_detailed(request, previous=previous)
+            graph = self.retriever.graph
+            measured = _MeasuredGraph(graph)
+            retriever = GraphRetriever(self.retriever.search, measured, self.retriever.count_tokens,
+                                       self.retriever.config, search_slots=self.retriever.search_slots)
+            try:
+                detailed = await retriever.retrieve_detailed(request, previous=previous)
+            except BaseException:
+                span.event("graph_transport", {"calls": measured.calls, "failures": measured.failures,
+                                               "seconds": measured.seconds})
+                raise
             span.event("graph_retrieval", {
                 "queries": list(detailed.result.queries),
                 "seed_evidence": list(detailed.seed_evidence),
@@ -447,4 +490,30 @@ class EvidenceGraphRetriever:
                 "context_tokens": detailed.tokens,
                 "selection": list(detailed.selection),
             })
+            span.event("graph_transport", {"calls": measured.calls, "failures": measured.failures,
+                                           "seconds": measured.seconds})
             return detailed
+
+
+class _MeasuredGraph:
+    def __init__(self, graph):
+        self.graph = graph
+        self.target, self.version = graph.target, graph.version
+        self.calls, self.failures, self.seconds = 0, 0, 0.0
+
+    async def _call(self, method, *args):
+        self.calls += 1
+        start = time.monotonic()
+        try:
+            return await method(*args)
+        except BaseException:
+            self.failures += 1
+            raise
+        finally:
+            self.seconds += time.monotonic() - start
+
+    async def get(self, identifier):
+        return await self._call(self.graph.get, identifier)
+
+    async def edges(self, identifier, label, direction, limit):
+        return await self._call(self.graph.edges, identifier, label, direction, limit)
