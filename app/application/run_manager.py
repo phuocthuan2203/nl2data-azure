@@ -404,8 +404,10 @@ class RunManager:
             deadline = asyncio.get_running_loop().time() + context.profile.processing_timeout_seconds
             token = run_deadline.set(deadline)
             try:
-                async with asyncio.timeout_at(deadline):
+                async with asyncio.timeout_at(deadline) as timeout:
                     result = await method(context)
+                if timeout.expired() or asyncio.get_running_loop().time() >= deadline:
+                    raise TimeoutError("run deadline exhausted")
             finally:
                 run_deadline.reset(token)
             self._validate_result(context, result)

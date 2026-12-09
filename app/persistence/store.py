@@ -64,6 +64,7 @@ class Store:
 
     async def save_span(self, record: TraceSpan) -> None:
         async with self.sessions.begin() as session:
+            await self._require_nonterminal(session, record.run_id)
             row = await session.get(Span, record.span_id)
             if row is None:
                 session.add(
@@ -81,6 +82,7 @@ class Store:
 
     async def save_result(self, record: ResultRecord, *, span_id: UUID | None = None) -> None:
         async with self.sessions.begin() as session:
+            await self._require_nonterminal(session, record.run_id)
             row = await session.scalar(
                 select(Result).where(Result.result_id == record.result_id).with_for_update()
             )
@@ -104,6 +106,7 @@ class Store:
 
     async def save_usage(self, record: Usage) -> None:
         async with self.sessions.begin() as session:
+            await self._require_nonterminal(session, record.run_id)
             data = record.model_dump(mode="json")
             inserted = await session.scalar(
                 insert(UsageRow)
@@ -116,6 +119,12 @@ class Store:
                 existing = await session.get(UsageRow, record.invocation_id)
                 if existing is None or Usage.model_validate(existing.data) != record:
                     raise ValueError("invocation identity cannot be reused for different usage")
+
+    @staticmethod
+    async def _require_nonterminal(session, run_id):
+        run = await session.scalar(select(Run).where(Run.run_id == run_id).with_for_update())
+        if run is None or run.status in ("COMPLETED", "FAILED"):
+            raise ValueError("run is missing or terminal")
 
     async def save_engine_state(self, run_id: UUID, state: dict) -> None:
         """Persist a JSON state snapshot for a currently executing engine."""

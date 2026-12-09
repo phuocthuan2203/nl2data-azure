@@ -34,6 +34,8 @@ def test_client_uses_scoped_cosmos_graphson_v2(monkeypatch):
     assert captured["kwargs"]["username"] == "/dbs/nl2data/colls/nl2data-financial"
     assert captured["kwargs"]["password"] == "synthetic-key"
     assert isinstance(captured["kwargs"]["message_serializer"], serializer.GraphSONSerializersV2d0)
+    assert captured["kwargs"]["read_timeout"] == 30
+    assert captured["kwargs"]["write_timeout"] == 30
     monkeypatch.setenv("COSMOS_GREMLIN_GRAPH", "knowledge")
     with pytest.raises(ValueError, match="dedicated"):
         create_client()
@@ -215,7 +217,7 @@ def test_application_closes_graph_client_outside_event_loop(monkeypatch):
         "AZURE_SEARCH_INDEX": "synthetic",
     }.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(main, "create_async_engine", lambda *_: AsyncResource())
+    monkeypatch.setattr(main, "create_async_engine", lambda *_, **kwargs: AsyncResource())
     monkeypatch.setattr(main, "Store", lambda *_: object())
     monkeypatch.setattr(main, "AzureCliCredential", AsyncResource)
     monkeypatch.setattr(main, "SyncAzureCliCredential", SyncResource)
@@ -226,3 +228,36 @@ def test_application_closes_graph_client_outside_event_loop(monkeypatch):
     with TestClient(main.create_app()):
         assert not client.closed
     assert client.closed
+
+
+def test_driver_read_timeout_with_stalled_local_server():
+    from aiohttp import web
+    from gremlin_python.driver.client import Client
+
+    async def check():
+        async def handler(request):
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            await ws.receive()
+            await asyncio.sleep(.3)
+            await ws.close()
+            return ws
+
+        app = web.Application()
+        app.router.add_get("/gremlin", handler)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        client = Client(f"ws://127.0.0.1:{port}/gremlin", "g", pool_size=1,
+                        read_timeout=.05, write_timeout=.05)
+        try:
+            with pytest.raises(TimeoutError):
+                async with asyncio.timeout(2):
+                    await DriverTransport(client).submit("g.V()", {})
+        finally:
+            await asyncio.to_thread(client.close)
+            await runner.cleanup()
+
+    asyncio.run(check())

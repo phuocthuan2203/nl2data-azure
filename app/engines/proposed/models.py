@@ -24,16 +24,27 @@ class IntentAssessment(Artifact):
     knowledge_needs: tuple[str, ...]
     reason: str = Field(min_length=1)
 
+    @model_validator(mode="after")
+    def nonblank(self):
+        if not self.intent.strip() or not self.reason.strip():
+            raise ValueError("Intent and reason must be nonblank")
+        if any(not need.strip() for need in self.knowledge_needs):
+            raise ValueError("Knowledge needs must be nonblank")
+        return self
+
 
 class Plan(Artifact):
     decision: Decision
     sql: str | None
     reason: str = Field(min_length=1)
+    requirements: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def check_sql(self):
         if (self.decision == Decision.PROCEED) != bool(self.sql and self.sql.strip()):
             raise ValueError("SQL is required only for a proceeding plan")
+        if any(not item.strip() for item in self.requirements):
+            raise ValueError("Plan requirements must be nonblank")
         return self
 
 

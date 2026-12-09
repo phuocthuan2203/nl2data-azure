@@ -175,8 +175,8 @@ def test_legacy_json_evidence_remains_unknown():
             processing_timeout_seconds=3, knowledge_version="1", data_version="1", prompt_version="1")
         context = RunContext(run_id=run_id, owner_id="owner", engine="fixture",
                              target="financial", original_question="synthetic", profile=profile)
-        await store.save_run(RunRecord(context=context, status=RunStatus.COMPLETED,
-                                       created_at=now, completed_at=now))
+        await store.save_run(RunRecord(context=context, status=RunStatus.PROCESSING,
+                                       created_at=now))
         await store.save_span(TraceSpan(span_id=span_id, run_id=run_id, operation="model.invoke",
             component="llm", status="success", started_at=now, ended_at=now,
             attributes={"kind": "embedding"}))
@@ -189,6 +189,8 @@ def test_legacy_json_evidence_remains_unknown():
         await store.save_usage(old_usage)
         with pytest.raises(ValueError, match="identity"):
             await store.save_usage(old_usage.model_copy(update={"embedding_input_items": 1}))
+        await store.save_run(RunRecord(context=context, status=RunStatus.COMPLETED,
+                                       created_at=now, completed_at=now))
         evidence = await RunManager(store, {}, {}).evidence("owner", run_id)
         assert evidence.usage[0].embedding_input_items is None
         assert evidence.usage_summary.embedding_attempted_items is None

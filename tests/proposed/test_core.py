@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.contracts.models import (
-    ExecutionProfile, ExecutionStatus, KnowledgeItem, RunContext, SqlOutcome,
+    ExecutionProfile, ExecutionStatus, Interaction, KnowledgeItem, RunContext, SqlOutcome,
 )
 from app.contracts.typed_values import decode_value
 from app.engines.proposed.agents import make_agents
@@ -39,7 +39,7 @@ class Model:
         if output_type is IntentAssessment:
             return IntentAssessment(decision=self.decision, intent="sum amounts",
                                     knowledge_needs=("amount meaning",), reason="test"), None
-        return Plan(decision="PROCEED", sql=self.sql, reason="test"), None
+        return Plan(decision="PROCEED", sql=self.sql, reason="test", requirements=("total amount",)), None
 
 
 def context():
@@ -103,6 +103,46 @@ def test_clarification_stops_before_retrieval():
     assert len(model.requests) == 1 and not store.results
 
 
+def test_scripted_clarification_continuation_transfers_original_requirements():
+    ctx = context().model_copy(update={"original_question":
+        "Count active accounts by region, ordered by count; which region?"})
+    question = "Do you mean the customer's region or the branch's region?"
+    seen = []
+
+    class Interpreter:
+        async def run(self, request):
+            seen.append(("interpret", request))
+            if not request["history"]:
+                return IntentAssessment(decision="CLARIFY", intent="count active accounts by region",
+                    knowledge_needs=(), reason=question)
+            return IntentAssessment(decision="PROCEED",
+                intent="count active accounts by branch region, ordered by count",
+                knowledge_needs=("account branch region",), reason="resolved")
+
+    class Planner:
+        async def run(self, request):
+            seen.append(("plan", request))
+            return Plan(decision="PROCEED", sql="SELECT 1", reason="fixture")
+
+    store = MemoryStore()
+    orchestrator = ProposedOrchestrator(Interpreter(), Planner(), fixture(), FailedExecutor(),
+        EvidenceRecorder(store, ctx.run_id), store, "CREATE TABLE example (amount integer)")
+
+    async def exercise():
+        initial = await orchestrator.run(ctx)
+        assert initial.stage == "clarify" and initial.terminal_message == question
+        continued = ctx.model_copy(update={"interactions": (Interaction(
+            clarification=question, reply="Branch region"),)})
+        return await orchestrator.run(continued, previous_board=initial)
+
+    board = asyncio.run(exercise())
+    assert board.stage == "execution_failed"  # Deliberate executor fixture, after planning.
+    planner_input = next(payload for stage, payload in seen if stage == "plan")
+    assert planner_input["question"] == ctx.original_question
+    assert planner_input["history"] == [{"clarification": question, "reply": "Branch region"}]
+    assert planner_input["intent"]["intent"] == "count active accounts by branch region, ordered by count"
+
+
 def test_retrieval_failure_is_explicit():
     board, model, store = run(FailedExecutor(), retriever=FixtureRetriever(
         target="wrong", knowledge_version="test-v1", items=()))
@@ -141,7 +181,7 @@ def test_shared_azure_adapter_records_model_usage():
         if len(requests) == 1:
             content = '{"decision":"PROCEED","intent":"total","knowledge_needs":["amount"],"reason":"ok"}'
         else:
-            content = '{"decision":"PROCEED","sql":"SELECT sum(amount) FROM example","reason":"ok"}'
+            content = '{"decision":"PROCEED","sql":"SELECT sum(amount) FROM example","reason":"ok","requirements":["total amount"]}'
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
             refusal=None, content=content), finish_reason="stop")],
             usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5), _request_id="synthetic")

@@ -12,6 +12,7 @@ from app.application.deadline import run_deadline
 from app.integrations.search.adapter import API_VERSION
 
 SEARCH_MAX_ATTEMPTS = 2
+SEARCH_TRANSPORT_CONCURRENCY = 4
 
 
 class SearchTransportError(RuntimeError):
@@ -47,7 +48,7 @@ class AzureRestTransport:
         self.url = f"{endpoint.rstrip('/')}/indexes('{quote(index_name, safe='')}')/docs/search.post.search?api-version={API_VERSION}"
         self.get_bearer_token = get_bearer_token
         self.timeout_seconds = timeout_seconds
-        self._slots = asyncio.Semaphore(4)
+        self._slots = asyncio.Semaphore(SEARCH_TRANSPORT_CONCURRENCY)
 
     async def search(self, body: dict) -> dict:
         await self._slots.acquire()

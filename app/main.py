@@ -23,13 +23,20 @@ from app.engines.proposed import ProposedEngine
 from app.integrations.llm import AzureModels, azure_client
 from app.integrations.gremlin.adapter import CosmosTraversal, DriverTransport
 from app.integrations.search.adapter import API_VERSION, EvidenceSearchRetriever, SearchConfig
-from app.integrations.search.transport import SEARCH_MAX_ATTEMPTS, AzureRestTransport
+from app.integrations.search.transport import SEARCH_MAX_ATTEMPTS, SEARCH_TRANSPORT_CONCURRENCY, AzureRestTransport
 from app.integrations.sql.executor import ExecutorConfig, PostgresSqlExecutor
 from app.knowledge.graph.projection import project
 from app.knowledge.graph.retrieval import SEARCH_CONCURRENCY, EvidenceGraphRetriever, GraphRetriever, RetrievalConfig
 from app.knowledge.graph.store import MemoryGraph
 from app.persistence.store import Store
 from app.web.routes import web_router
+
+APP_DATABASE_POOL_TIMEOUT = 5
+APP_DATABASE_CONNECT_ARGS = {
+    "connect_timeout": 5,
+    "options": "-c lock_timeout=3000 -c statement_timeout=10000 "
+               "-c idle_in_transaction_session_timeout=15000",
+}
 
 
 class SchemaOnlyRetriever:
@@ -68,7 +75,10 @@ def create_app():
         factory = getattr(importlib.import_module(module), name)
         if not callable(factory):
             raise ValueError("Gremlin client factory must be callable")
-    db = create_async_engine(os.environ["NL2DATA_APP_DATABASE_URL"])
+    db = create_async_engine(
+        os.environ["NL2DATA_APP_DATABASE_URL"], pool_timeout=APP_DATABASE_POOL_TIMEOUT,
+        connect_args=APP_DATABASE_CONNECT_ARGS,
+    )
     store = Store(db)
     credential = AzureCliCredential()
     client = azure_client(os.environ["AZURE_OPENAI_ENDPOINT"], credential)
@@ -132,8 +142,9 @@ def create_app():
         chat_deployment="gpt-4.1-mini", embedding_deployment="text-embedding-3-small" if mode == "hybrid" else None,
         model_max_attempts=2, model_timeout_seconds=30,
         search={**asdict(search_config), "transport_max_attempts": SEARCH_MAX_ATTEMPTS,
+                "transport_concurrency": SEARCH_TRANSPORT_CONCURRENCY,
                 "transport_timeout_seconds": transport.timeout_seconds} if mode == "hybrid" else {},
-        graph=asdict(graph_config) if graph_mode != "disabled" else {},
+        graph={**asdict(graph_config), "search_concurrency": SEARCH_CONCURRENCY} if graph_mode != "disabled" else {},
         sql={"max_rows": executor_config.max_rows, "max_bytes": executor_config.max_bytes,
              "max_timeout_seconds": executor_config.max_timeout_seconds},
         retrieval={"baseline_max_items": 10, "proposed_max_items": 20, "token_budget": 4000})

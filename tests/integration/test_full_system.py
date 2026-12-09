@@ -31,6 +31,7 @@ from app.web.routes import web_router
 
 URL = os.environ.get("W4_TEST_DATABASE_URL")
 PORT = os.environ.get("W4_TEST_PORT")
+FINANCIAL_CONNINFO = os.environ.get("W4_TEST_FINANCIAL_CONNINFO")
 pytestmark = pytest.mark.skipif(not URL or not PORT, reason="dedicated W4 PostgreSQL required")
 
 
@@ -81,7 +82,7 @@ class Model:
                 sql = ("SELECT max(amount) FROM example" if history else "SELECT count(*) FROM example") if not payload.get("feedback") else "SELECT sum(amount) FROM example"
             else:
                 sql = "SELECT sum(amount) FROM example"
-            result = Plan(decision="PROCEED", sql=sql, reason="fixture")
+            result = Plan(decision="PROCEED", sql=sql, reason="fixture", requirements=("total amount",))
         else:
             ids = {item["knowledge_id"] for item in payload["knowledge"]["items"]}
             assert {"K060", "K012", "K002"} <= ids
@@ -112,7 +113,7 @@ def test_both_engines_http_and_durable_evidence():
     def count_tokens(value):
         return len(encoding.encode(value))
     executor = PostgresSqlExecutor(ExecutorConfig(target="financial", database="financial",
-        conninfo=f"host=127.0.0.1 port={int(PORT)} dbname=financial user=wp07_reader"))
+        conninfo=FINANCIAL_CONNINFO or f"host=127.0.0.1 port={int(PORT)} dbname=financial user=wp07_reader"))
     def models(recorder, parent=None):
         from app.integrations.llm import AzureModels
 
@@ -306,7 +307,7 @@ def test_application_factory_registers_both_engines(monkeypatch, graph_mode):
 
     class FixtureSearch(SearchTransport):
         def __init__(self, *args):
-            pass
+            self.timeout_seconds = 30
 
     class FixtureGremlinClient:
         def __init__(self):
@@ -327,7 +328,7 @@ def test_application_factory_registers_both_engines(monkeypatch, graph_mode):
     monkeypatch.setitem(sys.modules, "fixture_gremlin_factory", SimpleNamespace(create=lambda: graph_client))
 
     monkeypatch.setenv("NL2DATA_APP_DATABASE_URL", URL)
-    monkeypatch.setenv("NL2DATA_FINANCIAL_CONNINFO", f"host=127.0.0.1 port={int(PORT)} dbname=financial user=wp07_reader")
+    monkeypatch.setenv("NL2DATA_FINANCIAL_CONNINFO", FINANCIAL_CONNINFO or f"host=127.0.0.1 port={int(PORT)} dbname=financial user=wp07_reader")
     monkeypatch.setenv("NL2DATA_SEARCH_MODE", "hybrid")
     monkeypatch.setenv("NL2DATA_GRAPH_MODE", graph_mode)
     monkeypatch.setenv("NL2DATA_GREMLIN_CLIENT_FACTORY", "fixture_gremlin_factory:create")
@@ -360,7 +361,6 @@ def test_application_factory_registers_both_engines(monkeypatch, graph_mode):
             assert evidence["profile"]["name"] == profile
             assert evidence["profile"]["max_clarification_turns"] == 3
             assert evidence["profile"]["max_correction_attempts"] == 2
-            owner_profile = evidence["profile"]
             runtime = evidence["profile"]["runtime"]
             assert runtime["graph_mode"] == graph_mode and runtime["search_mode"] == "hybrid"
             assert runtime["search_index"] == "fixture" and len(runtime["source_sha256"]) == 64
@@ -380,6 +380,14 @@ def test_application_factory_registers_both_engines(monkeypatch, graph_mode):
                     break
                 time.sleep(.05)
             assert view["status"] == "WAITING" and view["initial_action"] == "CLARIFY"
+            waiting_evidence = client.get(f"/api/runs/{run_id}/evidence").json()
+            snapshot = waiting_evidence["profile"]
+            assert snapshot["version"] == "2" and snapshot["processing_timeout_seconds"] == 120
+            assert snapshot["runtime"] == runtime
+            assert len(snapshot["prompt_version"]) == len(runtime["schema_sha256"]) == 64
+            assert runtime["search"]["transport_max_attempts"] == 2
+            assert runtime["search"]["transport_concurrency"] == 4
+            assert runtime["graph"]["search_concurrency"] == 4
             assert client.post(f"/api/runs/{run_id}/clarifications", json={"reply": "fixture"}).status_code == 202
             for _ in range(300):
                 view = client.get(f"/api/runs/{run_id}").json()
@@ -397,8 +405,9 @@ def test_application_factory_registers_both_engines(monkeypatch, graph_mode):
             assert evidence["profile"]["max_clarification_turns"] == 1
             assert evidence["profile"]["max_correction_attempts"] == 2
             assert evidence["profile"]["runtime"] == runtime
-            assert {k: v for k, v in evidence["profile"].items() if k not in ("name", "max_clarification_turns")} == {
-                k: v for k, v in owner_profile.items() if k not in ("name", "max_clarification_turns")}
+            assert evidence["profile"] == snapshot
+            assert evidence["durations"]["complete"]
+            assert all(span["status"] != "running" for span in evidence["spans"])
         if graph_mode == "cosmos":
             graph_client.fail = True
             response = client.post("/api/runs", json={"engine": "proposed", "target": "financial",
