@@ -1,8 +1,4 @@
 'use strict';
-$('role').selectedIndex = -1;
-$('role').addEventListener('change', () => {
-  $('role').selectedIndex = -1;
-});
 $('google').addEventListener('click', () => {
   location.assign('/.auth/login/google');
 });

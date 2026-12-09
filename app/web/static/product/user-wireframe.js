@@ -1,6 +1,8 @@
 'use strict';
 let me, selected, timer, pending, supported;
+const engineOptionTemplate = document.querySelector('#question-form .engine').cloneNode(true);
 function screen(name) {
+  $('error-status').hidden = true;
   for (const id of [
       'compose',
       'result',
@@ -16,23 +18,22 @@ async function refresh() {
   me = await api('/api/me');
   document.querySelector('.sidebar-bottom strong').textContent = `${ me.credits } question credits left`;
 }
-async function history() {
+async function history(offset = 0) {
   const target = $('sessions');
   target.replaceChildren();
-  let offset = 0;
-  do {
-    const page = await api(`/api/runs?limit=100&offset=${ offset }`);
-    for (const item of page.items) {
-      const b = button('', () => openRun(item.run_id, item.question, item.engine), 'session');
-      b.dataset.run = item.run_id;
-      b.classList.toggle('active', selected === item.run_id);
-      b.setAttribute('aria-pressed', String(selected === item.run_id));
-      b.title = item.question;
-      b.append(el('strong', item.question), el('span', `${ item.engine } · ${ item.status }`));
-      target.append(b);
-    }
-    offset = page.next_offset;
-  } while (offset != null);
+  const size = 5, page = await api(`/api/runs?limit=${size}&offset=${offset}`);
+  for (const item of page.items) {
+    const b = button('', () => openRun(item.run_id, item.question, item.engine), 'session');
+    b.dataset.run = item.run_id;
+    b.classList.toggle('active', selected === item.run_id);
+    b.setAttribute('aria-pressed', String(selected === item.run_id));
+    b.title = item.question;
+    b.append(el('strong', item.question), el('span', `${ item.engine } · ${ item.status }`));
+    target.append(b);
+  }
+  if (!page.items.length) target.append(el('p', 'No sessions yet.', 'hint'));
+  if (offset) target.append(button('Previous', () => history(Math.max(0, offset - size)), 'btn'));
+  if (page.next_offset != null) target.append(button('Next', () => history(page.next_offset), 'btn'));
 }
 async function compose() {
   selected = null;
@@ -43,21 +44,40 @@ async function compose() {
     b.setAttribute('aria-pressed', 'false');
   });
   supported = await api('/api/runs/engines');
-  const labels = [...document.querySelectorAll('#question-form .engine')];
-  labels.forEach((label, i) => {
-    const radio = label.querySelector('input');
-    const name = supported.engines[i];
-    radio.disabled = !name;
-    radio.value = name || '';
-    radio.checked = i === 0 && !!name;
-    label.lastChild.textContent = ' ' + (name || 'Unavailable');
+  const container = document.querySelector('#question-form .engines');
+  container.replaceChildren();
+  supported.engines.forEach((name, i) => {
+    const label = engineOptionTemplate.cloneNode(true), radio = label.querySelector('input');
+    radio.disabled = false;
+    radio.value = name;
+    radio.checked = i === 0;
+    label.lastChild.textContent = ' ' + name;
+    container.append(label);
   });
   $('question-form').querySelector('[type=submit]').disabled = !supported.engines.length || !supported.profiles.length;
+  if (!supported.engines.length || !supported.profiles.length)
+    showError(new Error('No engine or profile is currently available.'));
 }
 function sectionTitle(title) {
   const h = el('div', null, 'section-head');
   h.append(el('h2', title));
   return h;
+}
+function resultPages(result) {
+  const host = el('div'); let page = 0;
+  const draw = () => {
+    const size = 25, pages = Math.max(1, Math.ceil(result.rows.length / size));
+    host.replaceChildren(table(result.columns.map(c => c.name),
+      result.rows.slice(page * size, (page + 1) * size).map(row => row.map(cell => cell.value))));
+    if (pages > 1) {
+      const actions = el('div', null, 'actions');
+      const previous = button('Previous', () => { page--; draw(); }); previous.disabled = page === 0;
+      const next = button('Next', () => { page++; draw(); }); next.disabled = page + 1 >= pages;
+      actions.append(previous, el('span', `Page ${page + 1} of ${pages}`, 'hint'), next);
+      host.append(actions);
+    }
+  };
+  draw(); return host;
 }
 async function openRun(id, question, engine) {
   selected = id;
@@ -130,7 +150,7 @@ async function openRun(id, question, engine) {
           const result = (await api(`/api/runs/${ id }/result`)).result;
           const head = sectionTitle('Results');
           head.append(el('span', `${ result.row_count } rows`, 'hint'));
-          content.append(head, table(result.columns.map(c => c.name), result.rows.map(row => row.map(cell => cell.value))));
+          content.append(head, resultPages(result));
           if (!result.is_complete)
             content.append(el('p', 'Incomplete result.', 'hint'));
         }
@@ -158,7 +178,7 @@ async function trace() {
     u.usage.embedding_attempted_items
   ].forEach((v, i) => tiles[i].textContent = val(v));
   sections[0].querySelector('.subtle').textContent = `${ val(u.usage.chat_invocations) } chat invocations · ${ val(u.usage.chat_attempts) } attempts`;
-  sections[0].querySelector('.cost-total b').textContent = u.cost.known_subtotal_usd == null ? 'Unavailable' : `${ u.cost.known_subtotal_usd } ${ u.cost.currency } · ${ u.cost.completeness }${ u.cost.completeness === 'partial' ? ' subtotal' : '' }`;
+  sections[0].querySelector('.cost-total b').textContent = u.cost.known_subtotal_usd == null ? 'Unavailable' : `${ money(u.cost.known_subtotal_usd) } ${ u.cost.currency } · ${ u.cost.completeness }${ u.cost.completeness === 'partial' ? ' subtotal' : '' }`;
   sections[0].querySelector('.cost-total small').textContent = (u.cost.provenance || []).map(p => `${ p.version } · ${ val(p.verification_status) } · ${ val(p.region) }${ p.reference_region ? ' \xB7 reference ' + p.reference_region : '' }${ p.verification_note ? ' \xB7 ' + p.verification_note : '' }`).join('; ') || 'Pricing provenance unavailable.';
   sections[1].querySelector('.subtle').textContent = u.durations.complete ? 'Complete' : 'Incomplete';
   const times = [

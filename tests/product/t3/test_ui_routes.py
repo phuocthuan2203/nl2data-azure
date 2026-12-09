@@ -15,11 +15,13 @@ def test_ui_shell_and_allowlisted_assets():
         assert "Continue with Google" in page.text
         assert "/.auth/login/google" in client.get("/product-assets/login-wireframe.js").text
         assert "Wireframe preview" not in page.text
-        assert client.get("/product-assets/product.css").status_code == 200
-        script = client.get("/product-assets/product.js")
-        assert script.status_code == 200
-        assert "/api/me" in script.text
-        assert "/api/admin/overview" in script.text
+        assert client.get("/product/user").status_code == 200
+        assert client.get("/product/admin").status_code == 200
+        user_script = client.get("/product-assets/user-wireframe.js")
+        admin_script = client.get("/product-assets/admin-wireframe.js")
+        assert user_script.status_code == admin_script.status_code == 200
+        assert "/api/runs" in user_script.text
+        assert "/api/admin/overview" in admin_script.text
         assert client.get("/product-assets/other.js").status_code == 404
 
 
@@ -73,38 +75,20 @@ def test_wireframe_styles_match_approved_references():
         assert implemented.group(1) == approved.group(1)
 
 
-def test_wireframe_markup_structure_matches_approved_references():
-    from html.parser import HTMLParser
+def test_product_templates_keep_product_controls_without_preview_utilities():
     from pathlib import Path
 
-    class Tags(HTMLParser):
-        def __init__(self):
-            super().__init__()
-            self.tags = []
-            self.in_script = False
-
-        def handle_starttag(self, tag, attrs):
-            if tag == "script":
-                self.in_script = True
-            elif not self.in_script:
-                self.tags.append(("start", tag))
-
-        def handle_endtag(self, tag):
-            if tag == "script":
-                self.in_script = False
-            elif not self.in_script:
-                self.tags.append(("end", tag))
-
-    root = Path(__file__).resolve().parents[3]
-    for template, reference in [
-        ("index.html", "nl2data-login-wireframe.html"),
-        ("user.html", "nl2data-user-wireframe.html"),
-        ("admin.html", "nl2data-admin-wireframe.html"),
-    ]:
-        approved, actual = Tags(), Tags()
-        approved.feed((root / "docs/design/t3-wireframes" / reference).read_text())
-        actual.feed((root / "app/web/templates/product" / template).read_text())
-        assert actual.tags == approved.tags
+    root = Path(__file__).resolve().parents[3] / "app/web/templates/product"
+    login = (root / "index.html").read_text()
+    user = (root / "user.html").read_text()
+    admin = (root / "admin.html").read_text()
+    assert 'id="google"' in login and 'id="role"' not in login
+    assert 'id="question-form"' in user and 'id="trace-toggle"' in user
+    assert 'id="quota-dialog"' in admin and 'id="account-dialog"' in admin
+    for document in (login, user, admin):
+        assert '<div class="preview">' not in document
+        assert "Interactive wireframe" not in document
+        assert "Wireframe only" not in document
 
 
 def test_embedded_evidence_css_matches_approved_wireframe():

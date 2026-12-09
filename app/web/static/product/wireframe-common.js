@@ -9,6 +9,10 @@ const el = (tag, text, cls) => {
   return node;
 };
 const val = x => x == null ? 'Unavailable' : typeof x === 'object' ? JSON.stringify(x) : String(x);
+function money(value) {
+  if (value == null) return 'Unavailable';
+  return String(value).replace(/(\.\d*?[1-9])0+$/, '$1').replace(/\.0+$/, '');
+}
 async function api(path, options = {}) {
   const response = await fetch(path, {
     credentials: 'same-origin',
@@ -34,8 +38,9 @@ async function api(path, options = {}) {
 }
 function showError(error) {
   const modal = document.querySelector('dialog[open]');
-  const notice = modal?.querySelector('[role="status"]') || document.querySelector('.preview');
+  const notice = modal?.querySelector('[role="status"]') || $('error-status');
   if (notice) {
+    notice.hidden = false;
     const message = error.message || 'Service unavailable';
     const strong = notice.querySelector('strong');
     if (strong && notice.lastChild?.nodeType === Node.TEXT_NODE) {
