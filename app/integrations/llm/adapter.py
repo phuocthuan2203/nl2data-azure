@@ -182,6 +182,21 @@ class AzureModels:
                         result = tuple(tuple(x.embedding) for x in data)
                         if any(len(v) != self.dimensions for v in result):
                             raise ValueError("invalid embedding dimensions")
+                except asyncio.CancelledError:
+                    usage = Usage(
+                        invocation_id=invocation_id, run_id=self.recorder.run_id,
+                        span_id=span.span_id, model=model, deployment=deployment,
+                        status="unknown",
+                        embedding_input_items=len(body["input"]) if attrs["kind"] == "embedding" else None,
+                        duration_ms=(time.monotonic() - start) * 1000,
+                        error=ErrorInfo(code="cancelled", message="Model outcome unavailable",
+                                        stage="model"),
+                    )
+                    await self.recorder.save_usage(usage)
+                    span.event("attempt", {"invocation_id": str(invocation_id), "attempt": attempt,
+                                           "status": "unknown", "error_code": "cancelled",
+                                           "finish_reason": None})
+                    raise
                 except Exception as exc:
                     code, retry = classify(exc)
                     error = ErrorInfo(code=code, message="Model invocation failed", stage="model")

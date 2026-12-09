@@ -81,6 +81,11 @@ class Store:
 
     async def save_result(self, record: ResultRecord, *, span_id: UUID | None = None) -> None:
         async with self.sessions.begin() as session:
+            run = await session.scalar(
+                select(Run).where(Run.run_id == record.run_id).with_for_update()
+            )
+            if run is None or run.status in ("COMPLETED", "FAILED"):
+                raise ValueError("run is missing or terminal")
             row = await session.scalar(
                 select(Result).where(Result.result_id == record.result_id).with_for_update()
             )

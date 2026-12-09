@@ -193,3 +193,36 @@ def test_synthetic_embedding_pricing_and_missing_pricing():
     store, run, adapter = setup([Reply()])
     response = asyncio.run(adapter.embed(EmbeddingRequest(run_id=run, texts=("x",), model_version="v")))
     assert response.usage.estimated_cost is None and response.usage.pricing_version is None
+
+
+def test_cancelled_model_attempt_preserves_unknown_usage():
+    from app.application.measurement import summarize_usage
+
+    async def run():
+        started = asyncio.Event()
+
+        async def call(**body):
+            started.set()
+            await asyncio.Event().wait()
+
+        store = Store()
+        run_id = uuid4()
+        client = NS(chat=NS(completions=NS(create=call)))
+        adapter = AzureModels(client, EvidenceRecorder(store, run_id))
+        request = ModelRequest(run_id=run_id, prompt_id="p", prompt_version="v", content="fixture")
+        task = asyncio.create_task(adapter.invoke(request))
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert len(store.usages) == 1
+        usage = next(iter(store.usages.values()))
+        assert usage.status == "unknown" and usage.input_tokens is None
+        assert usage.output_tokens is None and usage.estimated_cost is None
+        span = next(iter(store.spans.values()))
+        assert span.status == "error" and usage.span_id == span.span_id
+        summary = summarize_usage([span], [usage])
+        assert summary.chat_attempts == 1 and summary.unknown_status_attempts == 1
+        assert summary.input_tokens is None and summary.estimated_cost is None
+
+    asyncio.run(run())
