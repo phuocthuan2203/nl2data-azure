@@ -84,9 +84,9 @@ def test_install_and_estimate():
             assert {p['verification_status'] for p in cost['provenance']} == {'region_verified', 'cross_region_reference'}
             assert (await AdminService(db, {'fixture'}).overview(principal))['cost']['known_subtotal_usd'] == Decimal('0.0051')
             app = FastAPI()
-            configure_product(app, RunManager(store, {}, {}), db)
+            configure_product(app, RunManager(store, {}, {}), db, browser_origin="https://test")
             app.dependency_overrides[current_principal] = lambda: principal
-            async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url='https://test', headers={'Origin': 'https://test'}) as client:
                 response = await client.get(f'/api/runs/{run_id}/usage')
                 assert response.status_code == 200
                 payload = response.json()['cost']

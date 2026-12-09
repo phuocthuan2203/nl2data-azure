@@ -59,7 +59,7 @@ def test_product_composition_and_transactions():
         manager = RunManager(store, {"fixture": DemoEngine(store)}, {"test": profile})
         await manager.open()
         app = FastAPI()
-        configure_product(app, manager, db)
+        configure_product(app, manager, db, browser_origin="https://test")
         current = [identity]
         async def identity_override():
             if current[0] is None:
@@ -77,7 +77,7 @@ def test_product_composition_and_transactions():
                         return response
                     await asyncio.sleep(.01)
         try:
-            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test", headers={"Origin": "https://test"}) as client:
                 current[0] = None
                 assert (await client.get('/api/me')).status_code == 401
                 current[0] = identity

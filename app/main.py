@@ -56,13 +56,21 @@ def source_fingerprint():
     return digest.hexdigest()
 
 
-def create_app():
+def create_app(*, product_ui_router=None):
     runtime_mode = os.environ.get("NL2DATA_RUNTIME_MODE", "research")
     if runtime_mode not in ("research", "product"):
         raise ValueError("NL2DATA_RUNTIME_MODE must be research or product")
+    if runtime_mode != "product" and product_ui_router is not None:
+        raise ValueError("Product UI router requires product runtime")
     boundary = os.environ.get("NL2DATA_PRODUCT_IDENTITY_BOUNDARY", "")
     if runtime_mode == "product" and boundary != "easy-auth-private-ingress":
         raise ValueError("Product requires a verified Easy Auth ingress boundary")
+    product_origin = os.environ.get("NL2DATA_PRODUCT_ORIGIN", "")
+    if runtime_mode == "product":
+        from app.product.request_protection import origin_of
+        origin = origin_of(product_origin, origin_header=True)
+        if origin is None or origin[0] != "https":
+            raise ValueError("Product requires an HTTPS product origin")
     mode = os.environ.get("NL2DATA_SEARCH_MODE", "hybrid")
     if mode not in ("hybrid", "schema-only"):
         raise ValueError("NL2DATA_SEARCH_MODE must be hybrid or schema-only")
@@ -194,7 +202,8 @@ def create_app():
     if runtime_mode == "product":
         from app.product.composition import configure_product
 
-        configure_product(app, manager, db, easy_auth_boundary_verified=True)
+        configure_product(app, manager, db, browser_origin=product_origin,
+                          easy_auth_boundary_verified=True, ui_router=product_ui_router)
     else:
         app.include_router(api_router(manager, local_owner))
         app.include_router(web_router(manager, local_owner, engines=list(engines),

@@ -56,7 +56,7 @@ def test_admin_http_settings_and_cost():
         manager = RunManager(store, {'fixture': Metered()}, {'test': profile})
         await manager.open()
         app = FastAPI()
-        configure_product(app, manager, db)
+        configure_product(app, manager, db, browser_origin="https://test")
         async def identity(x_test_identity: str = Header(default='')):
             emails = {'admin': 'nguyenphuocthuan.itqnu@gmail.com', 'user': 'u@example.test',
                       'other': 'other@example.test'}
@@ -73,7 +73,7 @@ def test_admin_http_settings_and_cost():
                         return
                     await asyncio.sleep(.01)
         try:
-            async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as c:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url='https://test', headers={'Origin': 'https://test'}) as c:
                 admin_me = (await c.get('/api/me', headers=admin)).json()
                 assert admin_me['role'] == 'ADMIN'
                 cfg = {'admission_enabled': True, 'initial_credits': 7, 'enabled_engines': ['fixture']}

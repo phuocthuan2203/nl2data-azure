@@ -16,7 +16,9 @@ from app.product.identity.easy_auth import IdentityProfile, get_identity
 from app.web.demo import DemoEngine
 
 
-def create_dev_app(database_url: str) -> FastAPI:
+def create_dev_app(database_url: str, *, port: int = 8098, ui_router=None) -> FastAPI:
+    if not 1 <= port <= 65535:
+        raise ValueError("Invalid local port")
     db = create_async_engine(database_url)
     store = Store(db)
     profile = ExecutionProfile(name="fixture", version="1", model="fixture",
@@ -35,7 +37,8 @@ def create_dev_app(database_url: str) -> FastAPI:
             await db.dispose()
 
     app = FastAPI(lifespan=lifespan)
-    configure_product(app, manager, db)
+    configure_product(app, manager, db, browser_origin=f"http://127.0.0.1:{port}",
+                      allow_insecure_local_origin=True, ui_router=ui_router)
 
     async def local_identity(x_dev_identity: str = Header(default="")):
         identities = {

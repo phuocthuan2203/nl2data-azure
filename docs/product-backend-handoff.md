@@ -103,3 +103,22 @@ Server bind `127.0.0.1:8098`, engine `fixture`, profile `fixture`; không gọi 
 Sau migration `0040_price_provenance` và sau khi bootstrap ADMIN, chạy `python -m app.product.admin.initial_prices --actor-id <admin-uuid>` với `NL2DATA_APP_DATABASE_URL` trỏ tới database product. Lệnh ghi hai price records và audit trong một transaction, chạy lại an toàn nếu dữ liệu trùng chính xác, từ chối xung đột lịch sử; không dùng Key Vault. Sao lưu database trước migration và trước thao tác dữ liệu. Không tự chạy lệnh này trên database production trong phiên tích hợp.
 
 Pricing set `azure-global-standard-20261209-v1` chứa hai version riêng cho chat và embedding. Provenance trả `pricing_set`, `model_version`, `verification_status`, `verified_on`, `reference_region`, `meter_ids`, `verification_note`, `source`, `effective_at`, `region`, `deployment_type`; embedding là `cross_region_reference`, chat là `region_verified`. `cost.currency` là `USD`; `known_subtotal_usd`, `chat_usd`, `embedding_usd` là decimal strings. `usage.complete` và `cost.completeness` đánh giá coverage dữ liệu và phép tính; không suy ra trạng thái xác minh giá. Cost là ước tính AI, không phải Azure billing hay tổng chi phí hạ tầng.
+
+## Product web composition và bảo vệ request
+
+Product runtime yêu cầu `NL2DATA_PRODUCT_ORIGIN` là origin HTTPS chính xác, ví dụ `https://nl2data.thuannp6.me`, bên cạnh `NL2DATA_RUNTIME_MODE=product` và `NL2DATA_PRODUCT_IDENTITY_BOUNDARY=easy-auth-private-ingress`. Thiếu origin hoặc cấu hình HTTP khiến startup thất bại. Origin là cấu hình tin cậy, không lấy từ `Host`, `Forwarded` hay `X-Forwarded-*`; scheme, hostname và port phải khớp. Chỉ một origin được hỗ trợ. Nếu production truy cập qua hostname khác, request thay đổi trạng thái sẽ bị từ chối đến khi deployment thống nhất origin canonical.
+
+Tất cả `POST`, `PUT`, `PATCH`, `DELETE` và phương thức không an toàn khác trong product đều phải có một `Origin` cùng origin. Nếu không có `Origin`, backend kiểm tra origin của `Referer`; nếu thiếu cả hai, có giá trị `null`, không hợp lệ, trùng header hoặc khác origin, trả **403** `{ "detail": "Request origin rejected" }` trước khi mutation. `Origin` sai không được cứu bằng `Referer`. Browser tự cung cấp các header này cho request phù hợp; T3 không tự đặt `Origin`, không cần CSRF token hoặc custom header. Same-origin JSON `fetch`, HTMX và form thông thường dùng cùng quy tắc; tránh `Referrer-Policy: no-referrer` nếu tương tác có thể không gửi `Origin`. Client không phải browser cũng phải cung cấp bằng chứng hợp lệ, nhưng origin không xác thực client. UI hiển thị lỗi 403 và không tự retry mutation như một request mới. Giữ idempotency key cũ khi retry submission đã được chấp nhận hoặc có kết quả không chắc chắn.
+
+Kiểm tra origin không thay thế identity, role hay ownership; không mount CORS cho origin ngoài hoặc cho phép ingress thêm CORS rộng. [Azure Container Apps Easy Auth](https://learn.microsoft.com/en-us/azure/container-apps/authentication) dùng cookie trong browser và chỉ bảo vệ main HTTP ingress; [FastAPI CORS](https://fastapi.tiangolo.com/tutorial/cors/) không phải cơ chế CSRF. Xác minh deployment thực: HTTPS, cấu hình cookie/SameSite phù hợp, Easy Auth bảo vệ ingress, header identity do platform inject và không có đường bypass. Test local không chứng minh các điều kiện này.
+
+Khi T3 hoàn tất và branch được tích hợp, mount router theo interface đã hỗ trợ:
+
+```python
+from app.main import create_app
+from app.product.ui.routes import router
+
+app = create_app(product_ui_router=router)
+```
+
+Hoặc gọi `configure_product(..., browser_origin=..., ui_router=router)` khi composition được xây sẵn. Product API và middleware vẫn được mount cùng router; không mount router nghiên cứu trong product. Để thử bằng fixture, `create_dev_app(database_url, ui_router=router)` dùng origin `http://127.0.0.1:8098`, identity `X-Dev-Identity` chỉ có trong factory dev riêng; không có switch environment nào bật identity này trong `create_app` production. T3 cần đưa UI vào branch tích hợp trước khi dùng import trên; T0 không merge hoặc sửa các file UI chưa hoàn tất.
