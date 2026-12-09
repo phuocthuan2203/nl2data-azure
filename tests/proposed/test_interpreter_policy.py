@@ -58,6 +58,25 @@ def test_invalid_structured_output_is_rejected():
         IntentAssessment.model_validate({"decision": "MAYBE", "intent": "x", "knowledge_needs": [], "reason": "x"})
 
 
+@pytest.mark.parametrize("changes", [
+    {"reason": "   "}, {"intent": "\n"}, {"knowledge_needs": ["  "]},
+])
+def test_blank_interpretation_fields_are_rejected(changes):
+    data = {"decision": "CLARIFY", "intent": "count accounts",
+            "knowledge_needs": [], "reason": "Which period?"}
+    data.update(changes)
+    with pytest.raises(ValidationError):
+        IntentAssessment.model_validate(data)
+
+
+def test_policy_keeps_supported_part_and_accepts_open_ended_replies():
+    prompt = Path("prompts/proposed/interpreter.txt").read_text()
+    assert "do not refuse the supported part or silently drop the unsupported part" in prompt
+    assert "If they agree, proceed with that part and retain its original constraints" in prompt
+    assert "If it does not resolve the material choice" in prompt
+    assert "allow the user to specify another intended meaning" in prompt
+
+
 def test_scripted_continuation_passes_original_question_and_complete_history():
     class Model:
         async def invoke_typed(self, request, output_type):

@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.contracts.models import (
-    ExecutionProfile, ExecutionStatus, KnowledgeItem, RunContext, SqlOutcome,
+    ExecutionProfile, ExecutionStatus, Interaction, KnowledgeItem, RunContext, SqlOutcome,
 )
 from app.contracts.typed_values import decode_value
 from app.engines.proposed.agents import make_agents
@@ -101,6 +101,46 @@ def test_clarification_stops_before_retrieval():
     board, model, store = run(FailedExecutor(), Model(decision="CLARIFY"))
     assert board.stage == "clarify" and not board.sql_candidates
     assert len(model.requests) == 1 and not store.results
+
+
+def test_scripted_clarification_continuation_transfers_original_requirements():
+    ctx = context().model_copy(update={"original_question":
+        "Count active accounts by region, ordered by count; which region?"})
+    question = "Do you mean the customer's region or the branch's region?"
+    seen = []
+
+    class Interpreter:
+        async def run(self, request):
+            seen.append(("interpret", request))
+            if not request["history"]:
+                return IntentAssessment(decision="CLARIFY", intent="count active accounts by region",
+                    knowledge_needs=(), reason=question)
+            return IntentAssessment(decision="PROCEED",
+                intent="count active accounts by branch region, ordered by count",
+                knowledge_needs=("account branch region",), reason="resolved")
+
+    class Planner:
+        async def run(self, request):
+            seen.append(("plan", request))
+            return Plan(decision="PROCEED", sql="SELECT 1", reason="fixture")
+
+    store = MemoryStore()
+    orchestrator = ProposedOrchestrator(Interpreter(), Planner(), fixture(), FailedExecutor(),
+        EvidenceRecorder(store, ctx.run_id), store, "CREATE TABLE example (amount integer)")
+
+    async def exercise():
+        initial = await orchestrator.run(ctx)
+        assert initial.stage == "clarify" and initial.terminal_message == question
+        continued = ctx.model_copy(update={"interactions": (Interaction(
+            clarification=question, reply="Branch region"),)})
+        return await orchestrator.run(continued, previous_board=initial)
+
+    board = asyncio.run(exercise())
+    assert board.stage == "execution_failed"  # Deliberate executor fixture, after planning.
+    planner_input = next(payload for stage, payload in seen if stage == "plan")
+    assert planner_input["question"] == ctx.original_question
+    assert planner_input["history"] == [{"clarification": question, "reply": "Branch region"}]
+    assert planner_input["intent"]["intent"] == "count active accounts by branch region, ordered by count"
 
 
 def test_retrieval_failure_is_explicit():
