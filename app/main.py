@@ -57,6 +57,12 @@ def source_fingerprint():
 
 
 def create_app():
+    runtime_mode = os.environ.get("NL2DATA_RUNTIME_MODE", "research")
+    if runtime_mode not in ("research", "product"):
+        raise ValueError("NL2DATA_RUNTIME_MODE must be research or product")
+    boundary = os.environ.get("NL2DATA_PRODUCT_IDENTITY_BOUNDARY", "")
+    if runtime_mode == "product" and boundary != "easy-auth-private-ingress":
+        raise ValueError("Product requires a verified Easy Auth ingress boundary")
     mode = os.environ.get("NL2DATA_SEARCH_MODE", "hybrid")
     if mode not in ("hybrid", "schema-only"):
         raise ValueError("NL2DATA_SEARCH_MODE must be hybrid or schema-only")
@@ -184,7 +190,12 @@ def create_app():
                 await asyncio.to_thread(graph_client.close)
 
     app = FastAPI(lifespan=lifespan)
-    app.include_router(api_router(manager, local_owner))
-    app.include_router(web_router(manager, local_owner, engines=list(engines),
-                                  targets=["financial"], profiles=list(profiles)))
+    if runtime_mode == "product":
+        from app.product.composition import configure_product
+
+        configure_product(app, manager, db, easy_auth_boundary_verified=True)
+    else:
+        app.include_router(api_router(manager, local_owner))
+        app.include_router(web_router(manager, local_owner, engines=list(engines),
+                                      targets=["financial"], profiles=list(profiles)))
     return app

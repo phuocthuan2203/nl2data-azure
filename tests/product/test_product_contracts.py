@@ -26,3 +26,19 @@ def test_persisted_role_and_status_control_authorization():
         require_admin(Principal(uuid4(), Role.USER, AccountStatus.ACTIVE))
     with pytest.raises(HTTPException):
         require_active(Principal(uuid4(), Role.ADMIN, AccountStatus.DISABLED))
+
+
+def test_cost_estimate_requires_complete_pricing_evidence():
+    from decimal import Decimal
+
+    from app.product.observability import RunCostEstimate
+
+    run_id = uuid4()
+    assert RunCostEstimate(run_id, None, None, None, False).estimated_cost is None
+    with pytest.raises(ValueError):
+        RunCostEstimate(run_id, None, None, None, True)
+    with pytest.raises(ValueError):
+        RunCostEstimate(run_id, Decimal('0'), None, None, False)
+    with pytest.raises(ValueError):
+        RunCostEstimate(run_id, Decimal('-1'), 'USD', 'v1', True)
+    assert RunCostEstimate(run_id, Decimal('0'), 'USD', 'v1', True).complete
