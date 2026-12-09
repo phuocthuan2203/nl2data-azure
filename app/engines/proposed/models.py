@@ -24,6 +24,14 @@ class IntentAssessment(Artifact):
     knowledge_needs: tuple[str, ...]
     reason: str = Field(min_length=1)
 
+    @model_validator(mode="after")
+    def nonblank(self):
+        if not self.intent.strip() or not self.reason.strip():
+            raise ValueError("Intent and reason must be nonblank")
+        if any(not need.strip() for need in self.knowledge_needs):
+            raise ValueError("Knowledge needs must be nonblank")
+        return self
+
 
 class Plan(Artifact):
     decision: Decision
