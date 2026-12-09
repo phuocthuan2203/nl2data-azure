@@ -1,0 +1,79 @@
+"""Product HTTP adapter; the caller supplies a trusted principal dependency."""
+
+from uuid import UUID
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from sqlalchemy import select
+from app.application.run_manager import InvalidTransition, QueueFull
+from app.contracts.models import ResumeRequest, StartRequest
+from app.product.admission.service import AdmissionClosed, IdempotencyConflict, InsufficientCredits
+from app.product.auth import require_active
+from app.product.history.service import history
+from app.product.schema import User
+
+
+def product_runs_router(admission, manager, principal_dependency):
+    router = APIRouter(prefix="/api/runs", tags=["product runs"])
+
+    async def invoke(operation):
+        try:
+            return await operation
+        except LookupError as exc:
+            raise HTTPException(404, "Run or delivered result not found") from exc
+        except (IdempotencyConflict, InvalidTransition) as exc:
+            raise HTTPException(409, "Conflicting request") from exc
+        except InsufficientCredits as exc:
+            raise HTTPException(402, "Insufficient credits") from exc
+        except (AdmissionClosed, QueueFull, RuntimeError) as exc:
+            raise HTTPException(503, "Run service unavailable") from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @router.get("/engines")
+    async def engines(principal=Depends(principal_dependency)):
+        require_active(principal)
+        return {"engines": sorted(manager.engines), "profiles": sorted(manager.profiles)}
+
+    @router.post("", status_code=202)
+    async def start(body: StartRequest, response: Response, key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128),
+                    principal=Depends(principal_dependency)):
+        view = await invoke(admission.admit(principal, body, key))
+        async with manager.store.sessions() as session:
+            credits = await session.scalar(select(User.credits).where(User.id == principal.user_id))
+        response.headers["X-Credits-Remaining"] = str(credits)
+        return view
+
+    @router.get("")
+    async def list_runs(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
+                        principal=Depends(principal_dependency)):
+        return await invoke(history(manager.store.sessions, principal, limit, offset))
+
+    @router.get("/{run_id}")
+    async def poll(run_id: UUID, principal=Depends(principal_dependency)):
+        require_active(principal)
+        return await invoke(manager.poll(principal.owner_id, run_id))
+
+    @router.post("/{run_id}/clarifications", status_code=202)
+    async def resume(run_id: UUID, body: ResumeRequest, principal=Depends(principal_dependency)):
+        require_active(principal)
+        if not body.reply.strip():
+            raise HTTPException(422, "Reply must not be blank")
+        await invoke(manager.poll(principal.owner_id, run_id))
+        return await invoke(manager.resume(principal.owner_id, run_id, body.reply))
+
+    @router.post("/{run_id}/abandon")
+    async def abandon(run_id: UUID, principal=Depends(principal_dependency)):
+        require_active(principal)
+        await invoke(manager.poll(principal.owner_id, run_id))
+        return await invoke(manager.abandon(principal.owner_id, run_id))
+
+    @router.get("/{run_id}/result")
+    async def result(run_id: UUID, principal=Depends(principal_dependency)):
+        require_active(principal)
+        return await invoke(manager.result(principal.owner_id, run_id))
+
+    @router.get("/{run_id}/evidence")
+    async def evidence(run_id: UUID, principal=Depends(principal_dependency)):
+        require_active(principal)
+        return await invoke(manager.evidence(principal.owner_id, run_id))
+
+    return router
