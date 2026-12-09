@@ -14,8 +14,8 @@ HTTP requests and responses (all timestamps UTC ISO-8601, money decimal strings)
 - GET/PATCH /api/admin/settings: PATCH accepts admission_enabled, initial_credits,
   enabled_engines. GET additionally returns supported_engines and
   effective_runtime_verified; the latter remains false until T0 integrates T1/T2.
-- GET/POST /api/admin/prices lists and appends immutable future-effective price
-  versions. POST requires provider, model, deployment, category, currency,
+- GET/POST /api/admin/prices lists and appends immutable price versions. The first price for a model and
+  deployment may be historical; later versions must be future-effective. POST requires provider, model, deployment, category, currency,
   billing_unit_tokens, input_rate, optional output_rate/cached_input_rate, source,
   version, effective_at, region and deployment_type. No price is preloaded.
 - GET /api/admin/runs?limit=&offset=&user_id=&engine=&status=&outcome=&start=&end= returns

@@ -156,13 +156,18 @@ class AdminService:
             return after
 
     async def add_price(self, principal, price: Price):
-        if price.provider != "azure" or price.effective_at < datetime.now(UTC):
-            raise HTTPException(422, "Azure price must take effect in the future")
+        if price.provider != "azure":
+            raise HTTPException(422, "Azure price required")
         async with self.sessions.begin() as session:
             await self._lock_settings(session)
             await self._actor(session, principal, lock=True)
             if await session.get(PriceRecord, price.version):
                 raise HTTPException(409, "Price version already exists")
+            existing = await session.scalar(select(PriceRecord.version).where(
+                PriceRecord.provider == price.provider, PriceRecord.model == price.model,
+                PriceRecord.deployment == price.deployment, PriceRecord.category == price.category).limit(1))
+            if existing and price.effective_at < datetime.now(UTC):
+                raise HTTPException(409, "Historical pricing cannot be revised")
             session.add(PriceRecord(**asdict(price)))
             _audit(session, principal, "admin.price.create", details={"version": price.version})
         return asdict(price)

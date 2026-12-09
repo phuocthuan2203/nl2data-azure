@@ -64,13 +64,17 @@ def test_postgres_management_evidence_and_aggregation(monkeypatch):
         async with svc.sessions() as session:
             assert await session.scalar(select(func.count()).select_from(AuditEvent)) == 7
             assert (await session.get(User, user_id)).credits == 13
-        effective = now + timedelta(days=1)
+        effective = now - timedelta(days=1)
         p = Price(provider="azure", model="fixture", deployment="fixture", category="chat",
                   currency="USD", billing_unit_tokens=1000, input_rate=Decimal("2"),
                   output_rate=Decimal("4"), cached_input_rate=Decimal("1"),
                   source="https://example.com/prices", version="synthetic-1", effective_at=effective,
                   region="fixture", deployment_type="fixture")
         await svc.add_price(admin, p)
+        from dataclasses import replace
+        with pytest.raises(HTTPException) as historical:
+            await svc.add_price(admin, replace(p, version="retroactive-revision"))
+        assert historical.value.status_code == 409
         stamp = now + timedelta(days=2)
         context = {"run_id": str(run_id), "owner_id": str(user_id), "engine": "sql", "target": "x",
                    "original_question": "fixture", "profile": {"name": "x", "version": "1", "model": "m",
