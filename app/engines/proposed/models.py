@@ -29,11 +29,14 @@ class Plan(Artifact):
     decision: Decision
     sql: str | None
     reason: str = Field(min_length=1)
+    requirements: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def check_sql(self):
         if (self.decision == Decision.PROCEED) != bool(self.sql and self.sql.strip()):
             raise ValueError("SQL is required only for a proceeding plan")
+        if any(not item.strip() for item in self.requirements):
+            raise ValueError("Plan requirements must be nonblank")
         return self
 
 

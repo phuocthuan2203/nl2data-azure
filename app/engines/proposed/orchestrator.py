@@ -132,6 +132,7 @@ class ProposedOrchestrator:
                  if previous_board else ExecutionBoard(run_id=context.run_id,
                      original_question=context.original_question, interactions=context.interactions))
         prior_candidate_count = len(board.sql_candidates)
+        plan_requirements = []
         stage = "interpreter"
         common = {"question": context.original_question,
                   "history": [i.model_dump(mode="json") for i in context.interactions]}
@@ -234,13 +235,18 @@ class ProposedOrchestrator:
                                 "items": knowledge_payload(current.active_knowledge_context.items)}}
                         if current.feedback:
                             request.update({"feedback": current.feedback.model_dump(mode="json"),
-                                            "previous_sql": current.sql_candidates[-1].sql})
+                                            "previous_sql": current.sql_candidates[-1].sql,
+                                            "previous_plan_requirements": list(plan_requirements)})
                             previous = previous_validation(current)
                             if previous is not None:
                                 request["previous_validation"] = previous.model_dump(mode="json")
                         result = await self.planner.run(request)
+                        for requirement in result.requirements:
+                            if requirement.strip().casefold() not in {r.strip().casefold() for r in plan_requirements}:
+                                plan_requirements.append(requirement)
                         board = current.model_copy(update={"plan": result})
                         span.event("plan", {"decision": result.decision, "reason": result.reason,
+                                            "requirements": list(result.requirements),
                                             "correction_attempt": current.corrections_used})
                         if result.decision != Decision.PROCEED:
                             board = board.model_copy(update={"stage": result.decision.value.lower(),
@@ -312,6 +318,7 @@ class ProposedOrchestrator:
                         preview["rows"] = rows
                         request = {**common,
                             "intent": current.intent_assessment.model_dump(mode="json"),
+                            "planner_requirements": list(plan_requirements),
                             "schema": self.schema,
                             "knowledge": current.active_knowledge_context.model_dump(mode="json"),
                             "sql": candidate.sql, "execution": {
@@ -349,6 +356,10 @@ class ProposedOrchestrator:
                             raise ValueError("REVISE requires a specific unsupported requirement")
                         if assessment.verdict == Verdict.ACCEPT and not assessment.requirements:
                             raise ValueError("ACCEPT requires semantic requirement assessments")
+                        if assessment.verdict in {Verdict.ACCEPT, Verdict.REVISE}:
+                            assessed = {r.requirement.strip().casefold() for r in assessment.requirements}
+                            if any(r.strip().casefold() not in assessed for r in plan_requirements):
+                                raise ValueError("Validator must reassess planner requirements")
                         if (assessment.verdict in {Verdict.ACCEPT, Verdict.REVISE} and current.feedback
                                 and previous_validation(current)):
                             prior = previous_validation(current).requirements
