@@ -1,592 +1,298 @@
 'use strict';
-let me, sequence = 0;
-function heading(title, subtitle) {
-  const h = el('div', null, 'heading'), d = el('div');
-  d.append(el('h1', title), el('p', subtitle));
-  h.append(d);
-  return h;
-}
-function row(label, value, note) {
-  const r = el('div', null, 'row'), d = el('div', label);
-  if (note)
-    d.append(el('small', note));
-  r.append(d, el('strong', val(value)));
-  return r;
-}
-function metric(label, value, note) {
-  const m = el('div', null, 'metric');
-  m.append(el('span', label), el('strong', val(value)), el('small', note));
-  return m;
-}
-function select(options, current) {
-  const s = el('select');
-  for (const [value, label] of options) {
-    const o = el('option', label);
-    o.value = value;
-    o.selected = value === current;
-    s.append(o);
-  }
-  return s;
-}
-function input(placeholder, type = 'text', value = '') {
-  const e = el('input');
-  e.type = type;
-  e.placeholder = placeholder;
-  e.value = value;
-  return e;
-}
-function field(label, control) {
-  const w = el('div', null, 'field'), l = el('label', label);
-  l.append(control);
-  w.append(l);
-  return w;
-}
-function show(name) {
-  sequence++;
-  for (const node of document.querySelectorAll('.screen'))
-    node.hidden = node.id !== name;
-  for (const b of document.querySelectorAll('.menu button'))
-    b.classList.toggle('active', b.dataset.view === name);
+let me, usersData = [], runsData = [], currentUser = null, currentRun = null;
+document.querySelectorAll('#overview .bar span').forEach(span => {
+  span.style.width = '0%';
+});
+function show(view) {
+  document.querySelectorAll('.screen').forEach(x => x.hidden = x.id !== view);
+  document.querySelectorAll('[data-view]').forEach(x => x.classList.toggle('active', x.dataset.view === view && !!x.closest('nav')));
   $('sidebar').classList.remove('open');
   $('menu-toggle').setAttribute('aria-expanded', 'false');
   document.querySelector('.main').scrollTo(0, 0);
-  $('notice').replaceChildren();
+}
+function write(node, text) {
+  if (node)
+    node.textContent = val(text);
+}
+async function allPages(path) {
+  let offset = 0, items = [], total;
+  do {
+    const q = new URLSearchParams({
+      limit: '200',
+      offset: String(offset)
+    });
+    const data = await api(path + '?' + q);
+    items.push(...data.items);
+    total = data.total;
+    offset += data.items.length;
+    if (!data.items.length)
+      break;
+  } while (offset < total);
+  return items;
+}
+function observed(name, item) {
+  return item?.observed_at ? `${ name } · ${ item.status } · observed ${ item.observed_at }` : `${ name } · no observation recorded`;
 }
 async function overview() {
-  show('overview');
-  const version = sequence, host = $('overview');
-  host.replaceChildren(heading('System overview', 'See activity, health and usage at a glance.'), el('p', 'Loading\u2026', 'muted'));
-  const d = await api('/api/admin/overview');
-  if (version !== sequence)
-    return;
-  host.replaceChildren(heading('System overview', 'See activity, health and usage at a glance.'));
-  const grid = el('div', null, 'grid');
-  grid.append(metric('Questions', d.questions, 'Submitted questions'), metric('Answered', d.outcomes.answer ?? 0, 'Completed answers'), metric('Median processing time', d.processing_seconds.p50 == null ? null : `${ d.processing_seconds.p50.toFixed(3) } s`, 'Runs with timing'), metric('Estimated AI cost', d.cost.known_subtotal_usd == null ? null : `${ d.cost.known_subtotal_usd } ${ d.cost.currency }`, d.cost.completeness === 'partial' ? 'Partial known subtotal' : d.cost.completeness));
-  host.append(grid);
-  const cols = el('div', null, 'cols'), out = panel('Question outcomes'), dep = panel('Dependency observations');
-  out.append(el('p', 'Recorded outcomes', 'muted'));
-  const bar = el('div', null, 'bar'), legend = el('div', null, 'legend');
-  bar.setAttribute('aria-hidden', 'true');
-  const outcomeNames = [
-    [
-      'answer',
-      'Answered'
-    ],
-    [
-      'waiting',
-      'Needs input'
-    ],
-    [
-      'refused',
-      'Refused'
-    ],
-    [
-      'failed',
+  const d = await api('/api/admin/overview'), host = $('overview'), metrics = host.querySelectorAll('.metric strong'), small = host.querySelectorAll('.metric small');
+  write(metrics[0], d.questions);
+  write(metrics[1], d.outcomes.answer ?? 0);
+  write(metrics[2], d.processing_seconds.p50 == null ? null : `${ d.processing_seconds.p50.toFixed(3) } s`);
+  write(metrics[3], d.cost.known_subtotal_usd == null ? null : `${ d.cost.known_subtotal_usd } ${ d.cost.currency }`);
+  write(small[3], d.cost.completeness === 'partial' ? 'Partial known subtotal' : d.cost.completeness);
+  const vals = [
+      d.outcomes.answer ?? 0,
+      d.outcomes.waiting ?? 0,
+      d.outcomes.refused ?? 0,
+      d.outcomes.failed ?? 0
+    ], names = [
+      'Answered',
+      'Needs input',
+      'Refused',
       'Failed'
-    ]
+    ];
+  host.querySelectorAll('.bar span').forEach((e, i) => e.style.width = d.questions ? `${ 100 * vals[i] / d.questions }%` : '0%');
+  host.querySelectorAll('.legend span').forEach((e, i) => write(e, `${ names[i] } ${ vals[i] }`));
+  const health = host.querySelectorAll('.cols .panel')[1];
+  const rows = health.querySelectorAll('.row');
+  const deps = [
+    null,
+    d.dependency_health.sql,
+    d.dependency_health.chat
   ];
-  for (const [name, label] of outcomeNames) {
-    const count = d.outcomes[name] ?? 0, segment = el('span');
-    segment.style.width = (d.questions ? count / d.questions * 100 : 0) + '%';
-    bar.append(segment);
-    legend.append(el('span', `${ label } ${ count }`));
-  }
-  out.append(bar, legend);
-  if (!d.questions)
-    out.append(el('p', 'No runs recorded.', 'muted'));
-  for (const [name, item] of Object.entries(d.dependency_health))
-    dep.append(row(name, item.status, item.observed_at ? `Observed ${ item.observed_at }` : 'No observation recorded'));
-  cols.append(out, dep);
-  host.append(cols);
-  const info = panel('Activity and usage');
-  info.append(row('Users', d.users.total), row('Active users', d.users.active), row('Chat invocations', d.usage.chat_invocations), row('Embedding invocations', d.usage.embedding_invocations), row('Input tokens', d.usage.input_tokens), row('Output tokens', d.usage.output_tokens));
-  cost(info, d.cost);
-  host.append(info);
-}
-async function users(offset = 0, filters = {}) {
-  show('users');
-  const v = sequence, host = $('users');
-  host.replaceChildren(heading('Users', 'Manage account access, roles and question credits.'));
-  const toolbar = el('div', null, 'toolbar'), search = input('Search email', 'search', filters.search || ''), status = select([
-      [
-        '',
-        'All statuses'
-      ],
-      [
-        'ACTIVE',
-        'Active'
-      ],
-      [
-        'DISABLED',
-        'Disabled'
-      ],
-      [
-        'REMOVED',
-        'Removed'
-      ]
-    ], filters.status || ''), role = select([
-      [
-        '',
-        'All roles'
-      ],
-      [
-        'USER',
-        'User'
-      ],
-      [
-        'ADMIN',
-        'Admin'
-      ]
-    ], filters.role || '');
-  search.setAttribute('aria-label', 'Search users');
-  status.setAttribute('aria-label', 'Filter status');
-  role.setAttribute('aria-label', 'Filter role');
-  toolbar.append(search, status, role, button('Apply', () => users(0, {
-    search: search.value,
-    status: status.value,
-    role: role.value
-  })));
-  host.append(toolbar);
-  const q = new URLSearchParams({
-    limit: '20',
-    offset: String(offset)
+  rows.forEach((r, i) => {
+    const item = deps[i];
+    write(r.querySelector('small'), observed([
+      'Application',
+      'SQL',
+      'Chat'
+    ][i], item));
+    write(r.querySelector('.status'), item?.status || 'Unknown');
+    r.querySelector('.status').className = 'status neutral';
   });
-  for (const [k, v] of Object.entries(filters))
-    if (v)
-      q.set(k, v);
-  const d = await api('/api/admin/users?' + q);
-  if (v !== sequence)
-    return;
-  host.append(table([
-    'User',
-    'Role',
-    'Status',
-    'Credits left',
-    ''
-  ], d.items.map(u => [
-    u.email,
-    u.role,
-    u.status,
-    u.credits,
-    button('Details', () => userDetail(u.id, offset, filters), 'link')
-  ])));
-  if (!d.items.length)
-    host.append(el('p', 'No users match your search.', 'note'));
-  const actions = el('div', null, 'actions');
-  if (offset)
-    actions.append(button('Previous', () => users(Math.max(0, offset - 20), filters)));
-  if (offset + 20 < d.total)
-    actions.append(button('Next', () => users(offset + 20, filters)));
-  host.append(actions);
+  const attention = host.querySelectorAll(':scope > .panel .row');
+  if (attention[0])
+    write(attention[0].querySelector('small'), `${ d.outcomes.failed ?? 0 } failed runs`);
+  if (attention[1])
+    write(attention[1].querySelector('small'), `Cost completeness: ${ d.cost.completeness }`);
 }
-async function userDetail(id, offset = 0, filters = {}) {
-  show('users');
-  const v = sequence, host = $('users');
-  const u = await api('/api/admin/users/' + encodeURIComponent(id));
-  if (v !== sequence)
-    return;
-  host.replaceChildren(heading('Users', 'Manage account access, roles and question credits.'), button('\u2190 Back to users', () => users(offset, filters), 'link back'));
-  const p = panel(u.email);
-  p.append(row('Role', u.role), row('Account status', u.status), row('Question credits remaining', u.credits));
-  if (u.status === 'REMOVED') {
-    p.append(el('p', 'Removed accounts cannot be modified.', 'notice'));
-    host.append(p);
+async function loadUsers() {
+  usersData = await allPages('/api/admin/users');
+  renderUsers();
+}
+function renderUsers() {
+  const search = $('user-search').value.trim().toLowerCase(), filter = $('user-filter').value;
+  const list = usersData.filter(u => (u.email || '').toLowerCase().includes(search) && (filter === 'All statuses' || filter === 'Active' && u.status === 'ACTIVE' || filter === 'Suspended' && u.status === 'DISABLED'));
+  const body = $('user-rows');
+  body.replaceChildren();
+  for (const u of list) {
+    const tr = el('tr'), name = el('td'), strong = el('strong', 'Unavailable'), email = el('span', u.email, 'label');
+    name.append(strong, el('br'), email);
+    const role = el('td', u.role), status = el('td'), badge = el('span', u.status, u.status === 'ACTIVE' ? 'status' : 'status warn');
+    status.append(badge);
+    const credits = el('td', u.credits, 'num'), action = el('td');
+    action.append(button('View', () => openUser(u), 'link user-open'));
+    tr.append(name, role, status, credits, action);
+    body.append(tr);
+  }
+  $('user-empty').hidden = list.length > 0;
+}
+function openUser(u) {
+  currentUser = u;
+  const d = $('user-detail');
+  write(d.querySelector('h2'), 'Unavailable');
+  write(d.querySelector('.section-head p'), u.email);
+  write(d.querySelector('.section-head .status'), u.status);
+  const fields = d.querySelectorAll('.row strong');
+  write(fields[0], u.role);
+  write(fields[1], u.status);
+  write($('balance'), u.credits);
+  $('users-list').hidden = true;
+  d.hidden = false;
+}
+$('user-search').oninput = renderUsers;
+$('user-filter').onchange = renderUsers;
+$('back-users').onclick = () => {
+  $('users-list').hidden = false;
+  $('user-detail').hidden = true;
+};
+$('edit-quota').onclick = () => {
+  if (!currentUser || currentUser.status === 'REMOVED') {
+    showError(new Error('Removed accounts cannot be modified.'));
     return;
   }
-  const actions = el('div', null, 'actions');
-  actions.append(button('Edit role or status', () => editAccount(u, offset, filters)), button('Manage credits', () => editCredits(u, offset, filters), 'btn primary'));
-  p.append(actions);
-  host.append(p);
-}
-function dialog(title) {
-  const d = el('dialog'), form = el('form');
-  form.append(el('h2', title));
-  d.append(form);
-  document.body.append(d);
-  d.addEventListener('close', () => d.remove());
-  d.showModal();
-  return {
-    d,
-    form
-  };
-}
-function editAccount(u, offset, filters) {
-  const {d, form} = dialog('Edit account'), role = select([
-      [
-        'USER',
-        'User'
-      ],
-      [
-        'ADMIN',
-        'Admin'
-      ]
-    ], u.role), status = select([
-      [
-        'ACTIVE',
-        'Active'
-      ],
-      [
-        'DISABLED',
-        'Disabled'
-      ],
-      [
-        'REMOVED',
-        'Removed'
-      ]
-    ], u.status);
-  if (u.status === 'DISABLED')
-    status.querySelector('[value=ACTIVE]').disabled = true;
-  form.append(el('p', u.email, 'muted'), field('Role', role), field('Status', status));
-  const actions = el('div', null, 'actions');
-  actions.append(button('Save changes', async () => {
-    if (!confirm('Apply this role and status change?'))
-      return;
-    await api('/api/admin/users/' + u.id, {
+  $('quota-dialog').querySelector('.muted').firstChild.textContent = currentUser.email + ' \xB7 current balance ';
+  write($('dialog-balance'), currentUser.credits);
+  $('quota-result').textContent = '';
+  $('quota-reason').disabled = true;
+  $('quota-dialog').showModal();
+};
+$('quota-mode').onchange = e => {
+  const mode = e.target.value;
+  write($('quota-label'), mode === 'set' ? 'New balance' : 'Credits to ' + mode);
+  write($('quota-help'), mode === 'set' ? 'Enter the new balance.' : 'Enter the number of credits to ' + mode + '.');
+};
+$('quota-form').onsubmit = async e => {
+  e.preventDefault();
+  const n = Number($('quota-value').value), mode = $('quota-mode').value;
+  if (!Number.isSafeInteger(n) || n < 0) {
+    $('quota-result').textContent = 'Enter a non-negative whole number.';
+    return;
+  }
+  if (!confirm('Apply this credit change?'))
+    return;
+  try {
+    const payload = mode === 'set' ? { credits: n } : { credit_delta: mode === 'add' ? n : -n };
+    currentUser = await api('/api/admin/users/' + currentUser.id, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    });
+    $('quota-dialog').close();
+    await loadUsers();
+    openUser(currentUser);
+  } catch (err) {
+    $('quota-result').textContent = err.message;
+  }
+};
+$('edit-account').onclick = () => {
+  if (!currentUser || currentUser.status === 'REMOVED') {
+    showError(new Error('Removed accounts cannot be modified.'));
+    return;
+  }
+  $('account-dialog').querySelector('.muted').textContent = currentUser.email;
+  $('role').value = currentUser.role === 'ADMIN' ? 'Admin' : 'User';
+  $('account-status').value = currentUser.status === 'ACTIVE' ? 'Active' : 'Suspended';
+  $('account-status').options[0].disabled = currentUser.status === 'DISABLED';
+  $('account-result').textContent = '';
+  $('account-dialog').showModal();
+};
+$('account-form').onsubmit = async e => {
+  e.preventDefault();
+  if (!confirm('Apply this role and status change?'))
+    return;
+  try {
+    currentUser = await api('/api/admin/users/' + currentUser.id, {
       method: 'PATCH',
       body: JSON.stringify({
-        role: role.value,
-        status: status.value
+        role: $('role').value === 'Admin' ? 'ADMIN' : 'USER',
+        status: $('account-status').value === 'Active' ? 'ACTIVE' : 'DISABLED'
       })
     });
-    d.close();
-    await userDetail(u.id, offset, filters);
-    $('notice').textContent = 'Account updated.';
-  }, 'btn primary'), button('Cancel', () => d.close()));
-  form.append(actions);
-}
-function editCredits(u, offset, filters) {
-  const {d, form} = dialog('Manage question credits'), mode = select([
-      [
-        'set',
-        'Set balance'
-      ],
-      [
-        'add',
-        'Add credits'
-      ],
-      [
-        'subtract',
-        'Subtract credits'
-      ]
-    ], 'set'), amount = input('Amount', 'number');
-  amount.min = '0';
-  amount.step = '1';
-  form.append(el('p', `Current balance: ${ u.credits }`, 'muted'), field('Adjustment', mode), field('Amount', amount));
-  const actions = el('div', null, 'actions');
-  actions.append(button('Save changes', async () => {
-    const n = Number(amount.value);
-    if (amount.value.trim() === '' || !Number.isSafeInteger(n) || n < 0)
-      throw new Error('Enter a non-negative whole number.');
-    if (!confirm('Apply this credit change?'))
-      return;
-    const data = mode.value === 'set' ? { credits: n } : { credit_delta: mode.value === 'add' ? n : -n };
-    await api('/api/admin/users/' + u.id, {
-      method: 'PATCH',
-      body: JSON.stringify(data)
-    });
-    d.close();
-    await userDetail(u.id, offset, filters);
-    $('notice').textContent = 'Credits updated.';
-  }, 'btn primary'), button('Cancel', () => d.close()));
-  form.append(actions);
-}
-function filtersPanel(filters, withStatus) {
-  const p = panel('Filters'), entries = [
-      [
-        'user_id',
-        'User ID',
-        'text'
-      ],
-      [
-        'engine',
-        'Engine',
-        'text'
-      ],
-      [
-        'start',
-        'From (local time, inclusive)',
-        'datetime-local'
-      ],
-      [
-        'end',
-        'Until (local time, exclusive)',
-        'datetime-local'
-      ]
-    ], fields = {};
-  for (const [name, label, type] of entries) {
-    fields[name] = input(label, type, filters[name] || '');
-    p.append(field(label, fields[name]));
+    $('account-dialog').close();
+    await loadUsers();
+    openUser(currentUser);
+  } catch (err) {
+    $('account-result').textContent = err.message;
   }
-  if (withStatus) {
-    fields.status = select([
-      [
-        '',
-        'All statuses'
-      ],
-      ...[
-        'QUEUED',
-        'PROCESSING',
-        'WAITING',
-        'COMPLETED',
-        'FAILED'
-      ].map(x => [
-        x,
-        x
-      ])
-    ], filters.status || '');
-    fields.outcome = select([
-      [
-        '',
-        'All outcomes'
-      ],
-      [
-        'answer',
-        'Answered'
-      ],
-      [
-        'refused',
-        'Refused'
-      ],
-      [
-        'failed',
-        'Failed'
-      ]
-    ], filters.outcome || '');
-    p.append(field('Status', fields.status), field('Outcome', fields.outcome));
+};
+async function loadRuns() {
+  runsData = await allPages('/api/admin/runs');
+  renderRuns();
+}
+function renderRuns() {
+  const q = $('run-search').value.trim().toLowerCase(), filter = $('run-filter').value;
+  const list = runsData.filter(r => String(r.user_id).toLowerCase().includes(q) && (filter === 'All outcomes' || filter === 'Answered' && r.outcome === 'answer' || filter === 'Needs input' && r.status === 'WAITING' || filter === 'Processing' && [
+    'QUEUED',
+    'PROCESSING'
+  ].includes(r.status) || filter === 'Refused' && r.outcome === 'refused' || filter === 'Failed' && r.outcome === 'failed'));
+  const body = $('run-rows');
+  body.replaceChildren();
+  for (const r of list) {
+    const tr = el('tr'), first = el('td');
+    first.append(el('strong', 'Unavailable'), el('br'), el('span', r.user_id, 'label'));
+    const action = el('td');
+    action.append(button('View', () => openRun(r), 'link run-open'));
+    tr.append(first, el('td', r.engine), el('td', r.outcome), el('td', 'Unavailable'), action);
+    body.append(tr);
   }
-  return {
-    p,
-    values: () => Object.fromEntries(Object.entries(fields).map(([k, v]) => [
-      k,
-      v.value.trim()
-    ]))
-  };
+  $('run-empty').hidden = list.length > 0;
 }
-function query(filters, initial = {}) {
-  const q = new URLSearchParams(initial);
-  for (const [k, v] of Object.entries(filters)) {
-    if (!v)
-      continue;
-    if (k === 'start' || k === 'end') {
-      const d = new Date(v);
-      if (isNaN(d))
-        throw Error('Enter a valid date and time.');
-      q.set(k, d.toISOString());
-    } else
-      q.set(k, v);
+async function openRun(run) {
+  const detail = await api('/api/admin/runs/' + encodeURIComponent(run.run_id));
+  currentRun = detail;
+  const d = $('run-detail');
+  write(d.querySelector('.section-head p'), `Run ${ run.run_id } · ${ run.user_id }`);
+  write(d.querySelector('.section-head .status'), run.status);
+  const fields = d.querySelectorAll('.row strong');
+  write(fields[0], 'Unavailable');
+  write(fields[1], run.engine);
+  write(fields[2], detail.durations.processing_seconds == null ? null : `${ detail.durations.processing_seconds } s`);
+  write(d.querySelector('.notice'), run.error?.message || run.outcome_reason || 'No failure information recorded.');
+  const evidence = d.querySelector('details p');
+  evidence.textContent = JSON.stringify({
+    evidence: detail.evidence,
+    usage: detail.usage,
+    durations: detail.durations,
+    cost: detail.cost
+  }, null, 2);
+  $('run-list').hidden = true;
+  d.hidden = false;
+}
+$('run-search').oninput = renderRuns;
+$('run-filter').onchange = renderRuns;
+$('back-runs').onclick = () => {
+  $('run-list').hidden = false;
+  $('run-detail').hidden = true;
+};
+async function usage() {
+  const [d, groups] = await Promise.all([
+      api('/api/admin/usage'),
+      api('/api/admin/costs?group_by=category')
+    ]), host = $('usage'), strong = host.querySelectorAll('.metric strong');
+  [
+    d.usage.chat_invocations,
+    d.usage.embedding_invocations,
+    d.usage.input_tokens,
+    d.usage.output_tokens
+  ].forEach((x, i) => write(strong[i], x));
+  const p = host.querySelectorAll(':scope > .panel')[0];
+  write(p.querySelector('.section-head strong'), d.cost.known_subtotal_usd == null ? null : `${ d.cost.known_subtotal_usd } ${ d.cost.currency }`);
+  write(p.querySelector('.notice'), `${ d.cost.completeness }${ d.cost.completeness === 'partial' ? ' \xB7 known subtotal' : '' }. Estimated AI consumption, not Azure billing. ${ (d.cost.provenance || []).map(x => `${ x.version } · ${ val(x.region) } · ${ val(x.verification_status) }${ x.reference_region ? ' \xB7 reference ' + x.reference_region : '' }${ x.verification_note ? ' \xB7 ' + x.verification_note : '' }`).join('; ') }`);
+  const rows = host.querySelectorAll('tbody tr');
+  for (let i = 0; i < rows.length; i++) {
+    const type = i === 0 ? 'chat' : 'embedding', cells = rows[i].querySelectorAll('td'), group = groups.items.find(x => x.key === type);
+    write(cells[1], i === 0 ? d.usage.chat_invocations : d.usage.embedding_invocations);
+    write(cells[2], null);
+    write(cells[3], null);
+    write(cells[4], group?.cost.known_subtotal_usd == null ? null : `${ group.cost.known_subtotal_usd } ${ group.cost.currency } · ${ group.cost.completeness }`);
   }
-  if (q.has('start') && q.has('end') && q.get('start') >= q.get('end'))
-    throw Error('The end time must be after the start time.');
-  return q;
-}
-async function runs(offset = 0, filters = {}) {
-  show('runs');
-  const v = sequence, host = $('runs');
-  host.replaceChildren(heading('Runs', 'Monitor independent question sessions and their outcomes.'));
-  const f = filtersPanel(filters, true), filterDetails = el('details');
-  filterDetails.append(el('summary', 'Filters'), f.p);
-  f.p.append(button('Apply filters', () => runs(0, f.values())));
-  host.append(filterDetails);
-  const d = await api('/api/admin/runs?' + query(filters, {
-    limit: '20',
-    offset: String(offset)
-  }));
-  if (v !== sequence)
-    return;
-  host.append(table([
-    'Created / user',
-    'Engine',
-    'Outcome',
-    'Status',
-    ''
-  ], d.items.map(r => [
-    `${ r.created_at } · ${ r.user_id }`,
-    r.engine,
-    r.outcome,
-    r.status,
-    button('Details', () => runDetail(r.run_id, offset, filters), 'link')
-  ])));
-  if (!d.items.length)
-    host.append(el('p', 'No runs match your filters.', 'note'));
-  const actions = el('div', null, 'actions');
-  if (offset)
-    actions.append(button('Previous', () => runs(Math.max(0, offset - 20), filters)));
-  if (offset + 20 < d.total)
-    actions.append(button('Next', () => runs(offset + 20, filters)));
-  host.append(actions);
-}
-async function runDetail(id, offset = 0, filters = {}) {
-  show('runs');
-  const v = sequence, host = $('runs');
-  const d = await api('/api/admin/runs/' + encodeURIComponent(id));
-  if (v !== sequence)
-    return;
-  host.replaceChildren(heading('Runs', 'Monitor independent question sessions and their outcomes.'), button('\u2190 Back to runs', () => runs(offset, filters), 'link back'));
-  const p = panel('Run details');
-  for (const [k, value] of Object.entries(d.run))
-    p.append(row(k.replaceAll('_', ' '), value));
-  cost(p, d.cost);
-  host.append(p);
-  details(host, 'Usage and duration', {
-    usage: d.usage,
-    durations: d.durations
-  });
-  const evidence = panel('Execution evidence');
-  evidence.append(table([
-    'Operation',
-    'Component',
-    'Status',
-    'Started',
-    'Ended'
-  ], (d.evidence || []).map(x => [
-    x.operation,
-    x.component,
-    x.status,
-    x.started_at,
-    x.ended_at
-  ])));
-  host.append(evidence);
-}
-async function usage(group = 'day', filters = {}) {
-  show('usage');
-  const v = sequence, host = $('usage');
-  host.replaceChildren(heading('Usage and cost', 'Recorded model activity for the selected period.'));
-  const f = filtersPanel(filters, false), filterDetails = el('details');
-  filterDetails.append(el('summary', 'Filters'), f.p);
-  f.p.append(button('Apply filters', () => usage(group, f.values())));
-  host.append(filterDetails);
-  const [d, c] = await Promise.all([
-    api('/api/admin/usage?' + query(filters)),
-    api('/api/admin/costs?' + query(filters, { group_by: group }))
-  ]);
-  if (v !== sequence)
-    return;
-  const grid = el('div', null, 'grid');
-  grid.append(metric('Chat invocations', d.usage.chat_invocations, 'Recorded invocations'), metric('Embedding invocations', d.usage.embedding_invocations, 'Recorded invocations'), metric('Input tokens', d.usage.input_tokens, 'Recorded total'), metric('Output tokens', d.usage.output_tokens, 'Recorded total'));
-  host.append(grid);
-  const costPanel = panel();
-  cost(costPanel, d.cost);
-  host.append(costPanel);
-  const p = panel('Usage breakdown'), actions = el('div', null, 'actions');
-  for (const name of [
-      'day',
-      'engine',
-      'user',
-      'category'
-    ])
-    actions.append(button(name, () => usage(name, filters)));
-  p.append(actions, table([
-    'Group',
-    'Runs',
-    'Known subtotal (USD)',
-    'Completeness'
-  ], c.items.map(x => [
-    x.key,
-    x.runs,
-    x.cost.known_subtotal_usd,
-    x.cost.completeness
-  ])));
-  if (!c.items.length)
-    p.append(el('p', 'No usage for this period.', 'muted'));
-  host.append(p);
-  details(host, 'Recorded usage and processing', {
-    usage: d.usage,
-    processing: d.processing_seconds
-  });
 }
 async function settings() {
-  show('settings');
-  const v = sequence, host = $('settings');
-  host.replaceChildren(heading('Settings', 'Basic system configuration and current values.'));
-  const [d, prices] = await Promise.all([
-    api('/api/admin/settings'),
-    api('/api/admin/prices')
-  ]);
-  if (v !== sequence)
-    return;
-  const p = panel('Application');
-  p.append(el('p', 'Current persisted configuration.', 'muted'));
-  p.append(row('New user credits', d.initial_credits, 'Initial question credits'), row('Enabled engines', d.enabled_engines.join(', ') || 'None', 'Available to users'), row('New questions', d.admission_enabled ? 'Enabled' : 'Disabled', 'Admission setting'), row('Effective runtime configuration', d.effective_runtime_verified ? 'Verified' : 'Unverified', 'Runtime verification'));
-  p.append(button('Edit settings', () => editSettings(d), 'btn primary'));
-  host.append(p);
-  const price = panel('Pricing configuration');
-  price.append(el('p', 'Price verification is separate from usage completeness.', 'muted'), table([
-    'Version',
-    'Category',
-    'Region',
-    'Verification',
-    'Effective'
-  ], prices.items.map(x => [
-    x.version,
-    x.category,
-    x.region,
-    x.verification_status,
-    x.effective_at
-  ])));
-  host.append(price);
+  const d = await api('/api/admin/settings'), host = $('settings'), rows = host.querySelectorAll('.row strong');
+  write(rows[0], d.initial_credits);
+  write(rows[1], d.enabled_engines.join(', ') || 'None');
+  write(rows[2], null);
+  write(host.querySelector('.notice'), `Admission ${ d.admission_enabled ? 'enabled' : 'disabled' } · effective runtime ${ d.effective_runtime_verified ? 'verified' : 'unverified' }. Settings are read-only in this view.`);
 }
-function editSettings(d) {
-  const {
-      d: modal,
-      form
-    } = dialog('Edit settings'), admission = el('input');
-  admission.type = 'checkbox';
-  admission.checked = d.admission_enabled;
-  const credits = input('Initial credits', 'number', String(d.initial_credits));
-  credits.min = '0';
-  credits.step = '1';
-  form.append(field('Enable new questions', admission), field('New user credits', credits));
-  const checks = [];
-  for (const name of d.supported_engines) {
-    const box = el('input');
-    box.type = 'checkbox';
-    box.checked = d.enabled_engines.includes(name);
-    checks.push([
-      name,
-      box
-    ]);
-    form.append(field(name, box));
-  }
-  const actions = el('div', null, 'actions');
-  actions.append(button('Save settings', async () => {
-    const n = Number(credits.value);
-    if (!Number.isSafeInteger(n) || n < 0 || !credits.value.trim())
-      throw Error('Enter a non-negative whole number.');
-    if (!confirm('Apply these settings?'))
-      return;
-    await api('/api/admin/settings', {
-      method: 'PATCH',
-      body: JSON.stringify({
-        admission_enabled: admission.checked,
-        initial_credits: n,
-        enabled_engines: checks.filter(x => x[1].checked).map(x => x[0])
-      })
-    });
-    modal.close();
-    await settings();
-    $('notice').textContent = 'Settings saved.';
-  }, 'btn primary'), button('Cancel', () => modal.close()));
-  form.append(actions);
-}
-const screens = {
+const loaders = {
   overview,
-  users,
-  runs,
+  users: loadUsers,
+  runs: loadRuns,
   usage,
   settings
 };
-for (const b of document.querySelectorAll('.menu button'))
-  b.onclick = () => screens[b.dataset.view]().catch(showError);
+document.addEventListener('click', e => {
+  const link = e.target.closest('[data-view]');
+  if (link) {
+    const target = link.dataset.view;
+    show(target);
+    loaders[target]().catch(showError);
+  }
+  const close = e.target.closest('[data-close]');
+  if (close)
+    $(close.dataset.close).close();
+});
+$('signout-admin').onclick = () => location.assign('/.auth/logout');
 $('menu-toggle').onclick = () => {
   const open = $('sidebar').classList.toggle('open');
   $('menu-toggle').setAttribute('aria-expanded', String(open));
 };
-$('signout-admin').onclick = () => location.assign('/.auth/logout');
 (async () => {
   me = await identity('ADMIN');
   if (!me)
     return;
-  $('admin-identity').textContent = me.display_name || me.email || 'Admin';
-  $('admin-identity-top').textContent = me.display_name || me.email || 'Admin';
+  document.querySelector('.sidebar-bottom .label').textContent = me.display_name || me.email || 'Admin';
+  document.querySelector('.top .label').textContent = me.display_name || me.email || 'Admin';
+  show('overview');
   await overview();
 })().catch(showError);

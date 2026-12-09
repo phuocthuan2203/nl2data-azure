@@ -34,15 +34,15 @@ async function api(path, options = {}) {
 }
 function showError(error) {
   const modal = document.querySelector('dialog[open]');
-  let notice = modal?.querySelector('[role=alert]') || $('notice');
-  if (modal && !modal.querySelector('[role=alert]')) {
-    notice = el('p', null, 'notice');
-    notice.setAttribute('role', 'alert');
-    modal.append(notice);
-  }
+  const notice = modal?.querySelector('[role="status"]') || document.querySelector('.preview');
   if (notice) {
-    notice.textContent = error.message || 'Service unavailable';
-    notice.className = 'notice error';
+    const message = error.message || 'Service unavailable';
+    const strong = notice.querySelector('strong');
+    if (strong && notice.lastChild?.nodeType === Node.TEXT_NODE) {
+      strong.textContent = 'Error';
+      notice.lastChild.nodeValue = ' \xB7 ' + message;
+    } else
+      notice.textContent = message;
   }
 }
 function button(label, handler, cls = 'btn') {

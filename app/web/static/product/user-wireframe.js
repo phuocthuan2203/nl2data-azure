@@ -1,5 +1,5 @@
 'use strict';
-let me, selected, timer, pending, engines;
+let me, selected, timer, pending, supported;
 function screen(name) {
   for (const id of [
       'compose',
@@ -14,77 +14,60 @@ function screen(name) {
 }
 async function refresh() {
   me = await api('/api/me');
-  $('account-summary').textContent = `${ me.credits } question credits left`;
+  document.querySelector('.sidebar-bottom strong').textContent = `${ me.credits } question credits left`;
 }
-async function history(offset = 0) {
+async function history() {
   const target = $('sessions');
-  target.replaceChildren(el('p', 'Loading\u2026', 'hint'));
-  const data = await api(`/api/runs?limit=20&offset=${ offset }`);
   target.replaceChildren();
-  if (!data.items.length)
-    target.append(el('p', 'No sessions yet.', 'hint'));
-  for (const item of data.items) {
-    const b = button('', () => openRun(item.run_id, item.question, item.engine), 'session');
-    b.title = item.question;
-    b.append(el('strong', item.question), el('span', `${ item.engine } · ${ item.status }`));
-    target.append(b);
-  }
-  if (offset)
-    target.append(button('Previous', () => history(Math.max(0, offset - 20)), 'btn'));
-  if (data.next_offset != null)
-    target.append(button('Next', () => history(data.next_offset), 'btn'));
+  let offset = 0;
+  do {
+    const page = await api(`/api/runs?limit=100&offset=${ offset }`);
+    for (const item of page.items) {
+      const b = button('', () => openRun(item.run_id, item.question, item.engine), 'session');
+      b.dataset.run = item.run_id;
+      b.classList.toggle('active', selected === item.run_id);
+      b.setAttribute('aria-pressed', String(selected === item.run_id));
+      b.title = item.question;
+      b.append(el('strong', item.question), el('span', `${ item.engine } · ${ item.status }`));
+      target.append(b);
+    }
+    offset = page.next_offset;
+  } while (offset != null);
 }
 async function compose() {
   selected = null;
   screen('compose');
-  $('notice').replaceChildren();
-  engines = await api('/api/runs/engines');
-  const host = $('engine-options');
-  host.replaceChildren();
-  engines.engines.forEach((name, index) => {
-    const label = el('label', null, 'engine'), input = el('input');
-    input.type = 'radio';
-    input.name = 'engine';
-    input.value = name;
-    input.checked = index === 0;
-    label.append(input, document.createTextNode(' ' + name));
-    host.append(label);
+  $('account-button').setAttribute('aria-expanded', 'false');
+  document.querySelectorAll('#sessions .session').forEach(b => {
+    b.classList.remove('active');
+    b.setAttribute('aria-pressed', 'false');
   });
-  const profile = $('profile');
-  $('profile-field').hidden = engines.profiles.length <= 1;
-  profile.replaceChildren();
-  for (const name of engines.profiles) {
-    const option = el('option', name);
-    option.value = name;
-    profile.append(option);
-  }
-  const submit = $('question-form').querySelector('[type=submit]');
-  submit.disabled = !engines.engines.length || !engines.profiles.length;
-  if (submit.disabled)
-    $('notice').textContent = 'No engine or profile is currently available.';
+  supported = await api('/api/runs/engines');
+  const labels = [...document.querySelectorAll('#question-form .engine')];
+  labels.forEach((label, i) => {
+    const radio = label.querySelector('input');
+    const name = supported.engines[i];
+    radio.disabled = !name;
+    radio.value = name || '';
+    radio.checked = i === 0 && !!name;
+    label.lastChild.textContent = ' ' + (name || 'Unavailable');
+  });
+  $('question-form').querySelector('[type=submit]').disabled = !supported.engines.length || !supported.profiles.length;
 }
-function resultPages(result) {
-  const host = el('div');
-  let page = 0;
-  function draw() {
-    host.replaceChildren(table(result.columns.map(c => c.name), result.rows.slice(page * 25, (page + 1) * 25).map(row => row.map(c => c.value))));
-    const pages = Math.max(1, Math.ceil(result.rows.length / 25)), prev = button('Previous', () => {
-        page--;
-        draw();
-      }), next = button('Next', () => {
-        page++;
-        draw();
-      });
-    prev.disabled = !page;
-    next.disabled = page + 1 >= pages;
-    host.append(prev, el('span', ` Page ${ page + 1 } of ${ pages } · ${ result.row_count } rows `), next);
-  }
-  draw();
-  return host;
+function sectionTitle(title) {
+  const h = el('div', null, 'section-head');
+  h.append(el('h2', title));
+  return h;
 }
 async function openRun(id, question, engine) {
   selected = id;
   screen('result');
+  $('account-button').setAttribute('aria-expanded', 'false');
+  document.querySelectorAll('#sessions .session').forEach(b => {
+    const active = b.dataset.run === id;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
   $('result-question').textContent = question;
   $('result-engine').textContent = engine || '';
   $('trace').hidden = true;
@@ -99,37 +82,59 @@ async function openRun(id, question, engine) {
         return;
       $('result-status').replaceChildren(el('span', r.status, 'status'));
       content.replaceChildren();
-      if (r.response?.message)
-        content.append(el('p', r.response.message));
-      if (r.outcome_reason)
-        content.append(el('p', r.outcome_reason));
-      if (r.error)
-        content.append(el('p', r.error.message || r.error.code, 'notice error'));
       if (r.status === 'WAITING') {
-        const wrap = el('div', null, 'field'), label = el('label', 'Your clarification'), reply = el('textarea');
+        const notice = el('div', null, 'notice warn');
+        notice.append(el('strong', 'One detail will help us continue'), el('p', r.response?.message || 'Clarification required.'));
+        content.append(notice);
+        const form = el('form'), field = el('div', null, 'field'), label = el('label', 'Your clarification'), reply = el('textarea');
+        reply.required = true;
         label.append(reply);
-        wrap.append(label);
-        content.append(wrap, button('Send clarification', async () => {
-          if (!reply.value.trim())
-            throw new Error('Enter a clarification.');
-          await api(`/api/runs/${ id }/clarifications`, {
-            method: 'POST',
-            body: JSON.stringify({ reply: reply.value.trim() })
-          });
-          await update();
-        }, 'btn primary'));
-      }
-      if (r.status === 'COMPLETED' && r.terminal_action === 'ANSWER' && r.response?.delivered_result_id) {
-        const answer = await api(`/api/runs/${ id }/result`);
-        content.append(el('h2', 'Results'), resultPages(answer.result));
-        if (!answer.result.is_complete)
-          content.append(el('p', 'Result is incomplete.', 'hint'));
-      }
-      if ([
+        field.append(label, el('small', 'Your reply continues this session without using another credit.'));
+        const actions = el('div', null, 'actions'), submit = el('button', 'Continue session', 'btn primary');
+        submit.type = 'submit';
+        actions.append(el('span'), submit);
+        form.append(field, actions);
+        form.onsubmit = async event => {
+          event.preventDefault();
+          if (!reply.value.trim() || submit.disabled)
+            return;
+          submit.disabled = true;
+          try {
+            await api(`/api/runs/${ id }/clarifications`, {
+              method: 'POST',
+              body: JSON.stringify({ reply: reply.value.trim() })
+            });
+            await update();
+          } catch (e) {
+            showError(e);
+          } finally {
+            submit.disabled = false;
+          }
+        };
+        content.append(form);
+      } else if ([
           'QUEUED',
           'PROCESSING'
-        ].includes(r.status))
+        ].includes(r.status)) {
+        const notice = el('div', null, 'notice');
+        notice.append(el('strong', 'Working on your question'), el('p', 'Status updates will appear here. You can return to this session from the sidebar.'));
+        content.append(notice);
         timer = setTimeout(update, 2500);
+      } else if (r.status === 'FAILED' || r.terminal_action === 'REFUSE') {
+        const notice = el('div', null, r.status === 'FAILED' ? 'notice error' : 'notice warn');
+        notice.append(el('strong', r.status === 'FAILED' ? 'We could not complete this question' : 'This request cannot be completed'), el('p', r.error?.message || r.response?.message || r.outcome_reason || 'Unavailable'));
+        content.append(notice);
+      } else if (r.terminal_action === 'ANSWER') {
+        content.append(sectionTitle('Answer'), el('p', r.response?.message || 'Unavailable'));
+        if (r.response?.delivered_result_id) {
+          const result = (await api(`/api/runs/${ id }/result`)).result;
+          const head = sectionTitle('Results');
+          head.append(el('span', `${ result.row_count } rows`, 'hint'));
+          content.append(head, table(result.columns.map(c => c.name), result.rows.map(row => row.map(cell => cell.value))));
+          if (!result.is_complete)
+            content.append(el('p', 'Incomplete result.', 'hint'));
+        }
+      }
     } catch (e) {
       showError(e);
     }
@@ -137,40 +142,110 @@ async function openRun(id, question, engine) {
   await update();
 }
 async function trace() {
-  const host = $('evidence-content');
-  host.replaceChildren(el('p', 'Loading trace\u2026'));
-  const [e, u] = await Promise.all([
+  const [e, u, response] = await Promise.all([
     api(`/api/runs/${ selected }/evidence`),
-    api(`/api/runs/${ selected }/usage`)
+    api(`/api/runs/${ selected }/usage`),
+    fetch('/product-assets/evidence-template.html')
   ]);
-  host.replaceChildren();
-  const c = panel();
-  cost(c, u.cost);
-  host.append(c);
-  details(host, 'Usage and duration', {
-    usage: u.usage,
-    durations: u.durations
+  if (!response.ok)
+    throw new Error('Trace template unavailable.');
+  const doc = new DOMParser().parseFromString(await response.text(), 'text/html'), sections = doc.querySelectorAll('section.panel');
+  const tiles = sections[0].querySelectorAll('.usage-tile strong');
+  [
+    u.usage.input_tokens,
+    u.usage.output_tokens,
+    u.usage.cached_tokens,
+    u.usage.embedding_attempted_items
+  ].forEach((v, i) => tiles[i].textContent = val(v));
+  sections[0].querySelector('.subtle').textContent = `${ val(u.usage.chat_invocations) } chat invocations · ${ val(u.usage.chat_attempts) } attempts`;
+  sections[0].querySelector('.cost-total b').textContent = u.cost.known_subtotal_usd == null ? 'Unavailable' : `${ u.cost.known_subtotal_usd } ${ u.cost.currency } · ${ u.cost.completeness }${ u.cost.completeness === 'partial' ? ' subtotal' : '' }`;
+  sections[0].querySelector('.cost-total small').textContent = (u.cost.provenance || []).map(p => `${ p.version } · ${ val(p.verification_status) } · ${ val(p.region) }${ p.reference_region ? ' \xB7 reference ' + p.reference_region : '' }${ p.verification_note ? ' \xB7 ' + p.verification_note : '' }`).join('; ') || 'Pricing provenance unavailable.';
+  sections[1].querySelector('.subtle').textContent = u.durations.complete ? 'Complete' : 'Incomplete';
+  const times = [
+      u.durations.queue_wait_seconds,
+      u.durations.processing_seconds,
+      u.durations.clarification_wait_seconds
+    ], total = times.reduce((a, b) => a + (b || 0), 0);
+  sections[1].querySelectorAll('.timebar span').forEach((span, i) => {
+    span.style.width = total && times[i] != null ? `${ times[i] / total * 100 }%` : '0%';
+    span.title = `${ [
+      'Queue',
+      'Processing',
+      'Clarification wait'
+    ][i] } · ${ val(times[i]) } seconds`;
   });
-  if (e.selected_sql) {
-    const p = panel('Selected SQL');
-    p.append(el('pre', e.selected_sql));
-    host.append(p);
+  sections[1].querySelectorAll('.duration-legend span').forEach((span, i) => {
+    const icon = span.querySelector('i');
+    span.replaceChildren(icon, doc.createTextNode(`${ [
+      'Queue',
+      'Processing',
+      'Clarification wait'
+    ][i] } · ${ val(times[i]) } s`));
+  });
+  const timeline = sections[2].querySelector('.timeline');
+  for (const span of e.spans || []) {
+    const step = doc.createElement('div');
+    step.className = 'step';
+    const head = doc.createElement('div');
+    head.className = 'step-head';
+    const op = doc.createElement('span');
+    op.className = 'op';
+    op.textContent = span.operation;
+    const duration = doc.createElement('span');
+    duration.className = 'duration';
+    duration.textContent = span.started_at && span.ended_at ? `${ new Date(span.ended_at) - new Date(span.started_at) } ms` : 'Unavailable';
+    head.append(op, duration);
+    const meta = doc.createElement('div');
+    meta.className = 'step-meta';
+    meta.textContent = `${ val(span.component) } · ${ val(span.status) }`;
+    step.append(head, meta);
+    timeline.append(step);
   }
-  const spans = panel('Execution evidence');
-  spans.append(table([
-    'Operation',
-    'Component',
-    'Status',
-    'Started',
-    'Ended'
-  ], (e.spans || []).map(s => [
-    s.operation,
-    s.component,
-    s.status,
-    s.started_at,
-    s.ended_at
-  ])));
-  host.append(spans);
+  sections[3].querySelector('.subtle').textContent = `Selected ${ val(e.selected_candidate_id) } · Delivered ${ val(e.delivered_result_id) }`;
+  for (const c of e.candidates || []) {
+    const candidate = doc.createElement('div');
+    candidate.className = 'candidate';
+    const block = doc.createElement('div'), label = doc.createElement('div');
+    label.className = 'cand-label';
+    label.textContent = `Candidate ${ val(c.candidate_id) }${ c.is_selected ? ' \xB7 selected' : '' }${ c.is_delivered ? ' \xB7 delivered' : '' }`;
+    const sql = doc.createElement('div');
+    sql.className = 'sqlbox';
+    const code = doc.createElement('code');
+    code.textContent = c.sql || 'Unavailable';
+    sql.append(code);
+    block.append(label, sql);
+    candidate.append(block);
+    sections[3].append(candidate);
+  }
+  const tbody = sections[4].querySelector('tbody');
+  for (const item of e.usage || []) {
+    const tr = doc.createElement('tr');
+    for (const v of [
+        (e.spans || []).find(span => span.span_id === item.span_id)?.attributes?.kind,
+        item.model,
+        item.status,
+        item.input_tokens,
+        item.output_tokens,
+        item.duration_ms,
+        null
+      ]) {
+      const td = doc.createElement('td');
+      td.textContent = val(v);
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+  const frame = $('evidence-frame');
+  frame.onload = () => {
+    const resize = () => {
+      if (frame.contentDocument?.body)
+        frame.style.height = Math.max(frame.contentDocument.body.scrollHeight, frame.contentDocument.documentElement.scrollHeight) + 'px';
+    };
+    resize();
+    if (window.ResizeObserver)
+      new ResizeObserver(resize).observe(frame.contentDocument.body);
+  };
+  frame.srcdoc = '<!doctype html>' + doc.documentElement.outerHTML;
 }
 $('question-form').onsubmit = async event => {
   event.preventDefault();
@@ -180,9 +255,10 @@ $('question-form').onsubmit = async event => {
   const question = $('question').value.trim();
   if (!question)
     return;
+  const engine = document.querySelector('input[name=engine]:checked')?.value, profile = supported.profiles.includes('interactive') ? 'interactive' : supported.profiles[0];
   const payload = JSON.stringify({
-    engine: document.querySelector('input[name=engine]:checked')?.value,
-    profile: $('profile').value,
+    engine,
+    profile,
     target: 'financial',
     question
   });
@@ -199,7 +275,7 @@ $('question-form').onsubmit = async event => {
       body: payload
     });
     pending = null;
-    await openRun(r.run_id, question, JSON.parse(payload).engine);
+    await openRun(r.run_id, question, engine);
     await refresh();
     await history();
   } catch (e) {
@@ -208,50 +284,28 @@ $('question-form').onsubmit = async event => {
     submit.disabled = false;
   }
 };
-$('new-question').onclick = () => compose().catch(showError);
+$('new-question').onclick = () => {
+  $('question').value = '';
+  compose().then(() => $('question').focus()).catch(showError);
+};
 $('sidebar-toggle').onclick = () => {
   const open = $('sidebar').classList.toggle('open');
   $('sidebar-toggle').setAttribute('aria-expanded', String(open));
 };
 $('account-button').onclick = async () => {
   screen('account-panel');
+  $('account-button').setAttribute('aria-expanded', 'true');
   try {
     await refresh();
-    const host = $('account-content');
-    host.replaceChildren(el('h2', 'Profile'));
-    for (const [label, value] of [
-        [
-          'Name',
-          me.display_name
-        ],
-        [
-          'Email',
-          me.email
-        ],
-        [
-          'Role',
-          me.role
-        ],
-        [
-          'Status',
-          me.status
-        ],
-        [
-          'Question credits',
-          me.credits
-        ]
-      ]) {
-      const row = el('div', null, 'account-row');
-      row.append(el('span', label, 'hint'), el('strong', val(value)));
-      host.append(row);
-    }
-    const link = el('a', 'Sign out', 'btn');
-    link.href = '/.auth/logout';
-    host.append(link);
+    const fields = $('account-panel').querySelectorAll('.account-row strong');
+    fields[0].textContent = val(me.display_name);
+    fields[1].textContent = val(me.email);
+    document.querySelector('#account-panel p.hint').textContent = `${ me.credits } question credits left`;
   } catch (e) {
     showError(e);
   }
 };
+$('signout').onclick = () => location.assign('/.auth/logout');
 $('trace-toggle').onclick = async () => {
   const open = $('trace').hidden;
   $('trace').hidden = !open;

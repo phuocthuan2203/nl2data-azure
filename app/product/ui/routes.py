@@ -50,6 +50,7 @@ async def product_asset(asset: str):
         "login-wireframe.js",
         "user-wireframe.js",
         "admin-wireframe.js",
+        "evidence-template.html",
     }:
         from fastapi import HTTPException
 
