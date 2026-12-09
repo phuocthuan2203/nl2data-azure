@@ -200,3 +200,60 @@ def test_legacy_json_evidence_remains_unknown():
         asyncio.run(exercise())
     finally:
         command.downgrade(config, "base")
+
+
+@pytest.mark.skipif(not os.environ.get("WP01_TEST_DATABASE_URL"), reason="isolated PostgreSQL required")
+def test_concurrent_search_evidence_and_cancellation():
+    from app.integrations.search.adapter import _EvidenceTransport
+    from app.observability.recorder import EvidenceRecorder
+
+    url = os.environ["WP01_TEST_DATABASE_URL"]
+    assert url.rsplit("/", 1)[-1] == "wp01_test"
+    config = Config()
+    config.set_main_option("script_location", "migrations")
+    config.set_main_option("sqlalchemy.url", url)
+    command.upgrade(config, "head")
+
+    async def exercise():
+        db = create_async_engine(url)
+        store, run_id = Store(db), uuid4()
+        profile = ExecutionProfile(name="test", version="1", model="fixture",
+            max_clarification_turns=1, max_correction_attempts=0, sql_timeout_seconds=1,
+            processing_timeout_seconds=3, knowledge_version="1", data_version="1", prompt_version="1")
+        context = RunContext(run_id=run_id, owner_id="owner", engine="fixture", target="financial",
+                             original_question="synthetic", profile=profile)
+        await store.save_run(RunRecord(context=context, status=RunStatus.QUEUED, created_at=datetime.now(UTC)))
+        recorder, gate, entered = EvidenceRecorder(store, run_id), asyncio.Event(), asyncio.Event()
+
+        class Transport:
+            async def search(self, body):
+                if body["mode"] == "cancel":
+                    entered.set()
+                    await gate.wait()
+                if body["mode"] == "fail":
+                    raise ValueError("private detail")
+                return {"value": []}
+
+        wrapper = _EvidenceTransport(Transport(), recorder, None)
+        tasks = [asyncio.create_task(wrapper.search({"mode": "ok"})) for _ in range(12)]
+        tasks.append(asyncio.create_task(wrapper.search({"mode": "fail"})))
+        cancelled = asyncio.create_task(wrapper.search({"mode": "cancel"}))
+        try:
+            await asyncio.wait_for(entered.wait(), 5)
+            cancelled.cancel()
+            outcomes = await asyncio.gather(*tasks, cancelled, return_exceptions=True)
+            assert sum(isinstance(result, ValueError) for result in outcomes) == 1
+            assert isinstance(outcomes[-1], asyncio.CancelledError)
+            spans, _ = await store.get_evidence("owner", run_id)
+            assert len(spans) == 14
+            assert sum(span.status == "success" for span in spans) == 12
+            assert sum(span.error is not None and span.error.code == "cancelled" for span in spans) == 1
+            assert "private detail" not in "".join(span.model_dump_json() for span in spans)
+        finally:
+            gate.set()
+            await db.dispose()
+
+    try:
+        asyncio.run(exercise())
+    finally:
+        command.downgrade(config, "base")

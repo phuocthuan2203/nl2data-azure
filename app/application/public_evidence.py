@@ -8,6 +8,7 @@ EVENT_FIELDS = {
     "graph_retrieval": {"selected_ids", "paths", "limits", "context_tokens"},
     "graph_transport": {"calls", "failures", "seconds"},
     "search_error": {"category"},
+    "search_attempt": {"attempt", "status", "category"},
     "knowledge_reused": {"knowledge_ids"},
     "execution": {"candidate_id", "result_id", "status"},
     "sql_execution": {"candidate_id", "result_id", "status"},

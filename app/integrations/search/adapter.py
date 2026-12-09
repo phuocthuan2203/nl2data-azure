@@ -256,13 +256,29 @@ class _EvidenceTransport:
         self.transport, self.recorder, self.parent_span_id = transport, recorder, parent_span_id
 
     async def search(self, body):
-        async with self.recorder.span("search.transport", parent_span_id=self.parent_span_id) as span:
-            try:
-                return await self.transport.search(body)
-            except Exception as exc:
-                from app.integrations.search.transport import SearchTransportError
+        import asyncio
 
-                category = ("search_transport" if isinstance(exc, SearchTransportError) else
-                            "timeout" if isinstance(exc, TimeoutError) else "other")
-                span.event("search_error", {"category": category})
-                raise
+        from app.application.deadline import run_deadline
+        from app.integrations.search.transport import SEARCH_MAX_ATTEMPTS, SearchTransportError
+
+        async with self.recorder.span("search.transport", parent_span_id=self.parent_span_id) as span:
+            for attempt in range(1, SEARCH_MAX_ATTEMPTS + 1):
+                try:
+                    result = await self.transport.search(body)
+                except Exception as exc:
+                    category = (exc.category if isinstance(exc, SearchTransportError) else
+                                "timeout" if isinstance(exc, TimeoutError) else "other")
+                    span.event("search_attempt", {"attempt": attempt, "status": "error",
+                                                  "category": category})
+                    if not isinstance(exc, SearchTransportError) or not exc.retryable or attempt == SEARCH_MAX_ATTEMPTS:
+                        span.event("search_error", {"category": category})
+                        raise
+                    deadline = run_deadline.get()
+                    delay = 0.25
+                    if deadline is not None and deadline - asyncio.get_running_loop().time() <= delay:
+                        span.event("search_error", {"category": category})
+                        raise
+                    await asyncio.sleep(delay)
+                else:
+                    span.event("search_attempt", {"attempt": attempt, "status": "success"})
+                    return result

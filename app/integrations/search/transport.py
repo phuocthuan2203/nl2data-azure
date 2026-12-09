@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import socket
 from collections.abc import Callable
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
@@ -10,9 +11,16 @@ from urllib.request import Request, urlopen
 from app.application.deadline import run_deadline
 from app.integrations.search.adapter import API_VERSION
 
+SEARCH_MAX_ATTEMPTS = 2
+
 
 class SearchTransportError(RuntimeError):
     """A Search request failed; response bodies and credentials are not exposed."""
+
+    def __init__(self, message, *, category="other", retryable=False):
+        super().__init__(message)
+        self.category = category
+        self.retryable = retryable
 
 
 class AzureRestTransport:
@@ -60,9 +68,12 @@ class AzureRestTransport:
         return await asyncio.shield(task)
 
     def _search(self, body: dict, timeout: float) -> dict:
-        token = self.get_bearer_token()
+        try:
+            token = self.get_bearer_token()
+        except Exception:
+            raise SearchTransportError("Search bearer credential unavailable", category="authentication") from None
         if not isinstance(token, str) or not token:
-            raise SearchTransportError("Search bearer credential unavailable")
+            raise SearchTransportError("Search bearer credential unavailable", category="authentication")
         request = Request(
             self.url,
             data=json.dumps(body).encode("utf-8"),
@@ -73,6 +84,19 @@ class AzureRestTransport:
             with urlopen(request, timeout=timeout) as response:
                 return json.load(response)
         except HTTPError as error:
-            raise SearchTransportError(f"Search returned HTTP {error.code}") from None
-        except (URLError, TimeoutError, ValueError) as error:
-            raise SearchTransportError(f"Search request failed ({type(error).__name__})") from None
+            code = error.code
+            retryable = code in {408, 429, 500, 502, 503, 504}
+            category = ("authentication" if code in {401, 403} else
+                        "rate_limit" if code == 429 else
+                        "timeout" if code == 408 else
+                        "provider_unavailable" if retryable else "request_error")
+            raise SearchTransportError(f"Search returned HTTP {code}", category=category,
+                                       retryable=retryable) from None
+        except (URLError, TimeoutError, ConnectionError, ValueError) as error:
+            reason = error.reason if isinstance(error, URLError) else error
+            timed_out = isinstance(reason, TimeoutError)
+            connection = isinstance(reason, ConnectionError) or (
+                isinstance(reason, socket.gaierror) and reason.errno == socket.EAI_AGAIN)
+            category = "timeout" if timed_out else "connection" if connection else "invalid_response"
+            raise SearchTransportError("Search request failed", category=category,
+                                       retryable=timed_out or connection) from None

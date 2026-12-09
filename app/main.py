@@ -23,7 +23,7 @@ from app.engines.proposed import ProposedEngine
 from app.integrations.llm import AzureModels, azure_client
 from app.integrations.gremlin.adapter import CosmosTraversal, DriverTransport
 from app.integrations.search.adapter import API_VERSION, EvidenceSearchRetriever, SearchConfig
-from app.integrations.search.transport import AzureRestTransport
+from app.integrations.search.transport import SEARCH_MAX_ATTEMPTS, AzureRestTransport
 from app.integrations.sql.executor import ExecutorConfig, PostgresSqlExecutor
 from app.knowledge.graph.projection import project
 from app.knowledge.graph.retrieval import SEARCH_CONCURRENCY, EvidenceGraphRetriever, GraphRetriever, RetrievalConfig
@@ -131,7 +131,8 @@ def create_app():
         search_api_version=API_VERSION if mode == "hybrid" else None,
         chat_deployment="gpt-4.1-mini", embedding_deployment="text-embedding-3-small" if mode == "hybrid" else None,
         model_max_attempts=2, model_timeout_seconds=30,
-        search=asdict(search_config) if mode == "hybrid" else {},
+        search={**asdict(search_config), "transport_max_attempts": SEARCH_MAX_ATTEMPTS,
+                "transport_timeout_seconds": transport.timeout_seconds} if mode == "hybrid" else {},
         graph=asdict(graph_config) if graph_mode != "disabled" else {},
         sql={"max_rows": executor_config.max_rows, "max_bytes": executor_config.max_bytes,
              "max_timeout_seconds": executor_config.max_timeout_seconds},
@@ -140,8 +141,10 @@ def create_app():
         max_clarification_turns=3, max_correction_attempts=2 if graph_mode != "disabled" else 0, sql_timeout_seconds=20,
         processing_timeout_seconds=60, knowledge_version="i1-financial-v1",
         data_version="bird_minidev_financial", prompt_version=prompt_version, runtime=runtime)
-    evaluation = profile.model_copy(update={"name": "evaluation", "max_clarification_turns": 1,
-                                             "max_correction_attempts": 2})
+    evaluation = profile.model_copy(update={"name": "evaluation", "version": "2",
+                                             "max_clarification_turns": 1,
+                                             "max_correction_attempts": 2,
+                                             "processing_timeout_seconds": 120})
     profiles = {profile.name: profile, evaluation.name: evaluation}
     manager = RunManager(store, engines, profiles)
 
