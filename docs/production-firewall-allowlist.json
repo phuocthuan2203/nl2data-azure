@@ -1,0 +1,735 @@
+{
+  "app": "nl2data-product",
+  "new_rules": [
+    {
+      "end": "4.217.132.248",
+      "name": "nl2data-aca-20261210-001",
+      "start": "4.217.132.248",
+      "status": "created"
+    },
+    {
+      "end": "4.230.66.223",
+      "name": "nl2data-aca-20261210-002",
+      "start": "4.230.66.220",
+      "status": "created"
+    },
+    {
+      "end": "4.230.66.236",
+      "name": "nl2data-aca-20261210-003",
+      "start": "4.230.66.232",
+      "status": "created"
+    },
+    {
+      "end": "4.230.66.239",
+      "name": "nl2data-aca-20261210-004",
+      "start": "4.230.66.238",
+      "status": "created"
+    },
+    {
+      "end": "4.230.74.65",
+      "name": "nl2data-aca-20261210-005",
+      "start": "4.230.74.65",
+      "status": "created"
+    },
+    {
+      "end": "4.230.74.71",
+      "name": "nl2data-aca-20261210-006",
+      "start": "4.230.74.70",
+      "status": "created"
+    },
+    {
+      "end": "4.230.74.79",
+      "name": "nl2data-aca-20261210-007",
+      "start": "4.230.74.78",
+      "status": "created"
+    },
+    {
+      "end": "4.230.74.83",
+      "name": "nl2data-aca-20261210-008",
+      "start": "4.230.74.82",
+      "status": "planned"
+    },
+    {
+      "end": "4.230.74.112",
+      "name": "nl2data-aca-20261210-009",
+      "start": "4.230.74.112",
+      "status": "planned"
+    },
+    {
+      "end": "4.230.74.141",
+      "name": "nl2data-aca-20261210-010",
+      "start": "4.230.74.138",
+      "status": "planned"
+    },
+    {
+      "end": "4.230.74.151",
+      "name": "nl2data-aca-20261210-011",
+      "start": "4.230.74.150",
+      "status": "planned"
+    },
+    {
+      "end": "4.230.74.156",
+      "name": "nl2data-aca-20261210-012",
+      "start": "4.230.74.156",
+      "status": "planned"
+    },
+    {
+      "end": "4.230.96.23",
+      "name": "nl2data-aca-20261210-013",
+      "start": "4.230.96.23",
+      "status": "planned"
+    },
+    {
+      "end": "4.230.96.39",
+      "name": "nl2data-aca-20261210-014",
+      "start": "4.230.96.39",
+      "status": "planned"
+    },
+    {
+      "end": "4.230.96.111",
+      "name": "nl2data-aca-20261210-015",
+      "start": "4.230.96.111",
+      "status": "planned"
+    },
+    {
+      "end": "4.230.114.75",
+      "name": "nl2data-aca-20261210-016",
+      "start": "4.230.114.71",
+      "status": "planned"
+    },
+    {
+      "end": "20.196.225.8",
+      "name": "nl2data-aca-20261210-017",
+      "start": "20.196.225.8",
+      "status": "planned"
+    },
+    {
+      "end": "20.196.227.38",
+      "name": "nl2data-aca-20261210-018",
+      "start": "20.196.227.38",
+      "status": "planned"
+    },
+    {
+      "end": "20.196.230.88",
+      "name": "nl2data-aca-20261210-019",
+      "start": "20.196.230.88",
+      "status": "planned"
+    },
+    {
+      "end": "20.196.231.61",
+      "name": "nl2data-aca-20261210-020",
+      "start": "20.196.231.61",
+      "status": "planned"
+    },
+    {
+      "end": "20.196.233.221",
+      "name": "nl2data-aca-20261210-021",
+      "start": "20.196.233.221",
+      "status": "planned"
+    },
+    {
+      "end": "20.196.239.38",
+      "name": "nl2data-aca-20261210-022",
+      "start": "20.196.239.38",
+      "status": "planned"
+    },
+    {
+      "end": "20.196.239.120",
+      "name": "nl2data-aca-20261210-023",
+      "start": "20.196.239.120",
+      "status": "planned"
+    },
+    {
+      "end": "20.196.243.56",
+      "name": "nl2data-aca-20261210-024",
+      "start": "20.196.243.56",
+      "status": "planned"
+    },
+    {
+      "end": "20.196.244.239",
+      "name": "nl2data-aca-20261210-025",
+      "start": "20.196.244.239",
+      "status": "planned"
+    },
+    {
+      "end": "20.196.245.78",
+      "name": "nl2data-aca-20261210-026",
+      "start": "20.196.245.78",
+      "status": "planned"
+    },
+    {
+      "end": "20.196.245.96",
+      "name": "nl2data-aca-20261210-027",
+      "start": "20.196.245.96",
+      "status": "planned"
+    },
+    {
+      "end": "20.196.245.104",
+      "name": "nl2data-aca-20261210-028",
+      "start": "20.196.245.104",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.67.188",
+      "name": "nl2data-aca-20261210-029",
+      "start": "20.214.67.188",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.75.164",
+      "name": "nl2data-aca-20261210-030",
+      "start": "20.214.75.164",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.75.207",
+      "name": "nl2data-aca-20261210-031",
+      "start": "20.214.75.207",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.77.147",
+      "name": "nl2data-aca-20261210-032",
+      "start": "20.214.77.147",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.77.194",
+      "name": "nl2data-aca-20261210-033",
+      "start": "20.214.77.194",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.78.11",
+      "name": "nl2data-aca-20261210-034",
+      "start": "20.214.78.11",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.78.31",
+      "name": "nl2data-aca-20261210-035",
+      "start": "20.214.78.31",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.78.44",
+      "name": "nl2data-aca-20261210-036",
+      "start": "20.214.78.44",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.78.49",
+      "name": "nl2data-aca-20261210-037",
+      "start": "20.214.78.49",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.78.52",
+      "name": "nl2data-aca-20261210-038",
+      "start": "20.214.78.52",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.78.54",
+      "name": "nl2data-aca-20261210-039",
+      "start": "20.214.78.54",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.78.60",
+      "name": "nl2data-aca-20261210-040",
+      "start": "20.214.78.59",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.78.70",
+      "name": "nl2data-aca-20261210-041",
+      "start": "20.214.78.70",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.78.81",
+      "name": "nl2data-aca-20261210-042",
+      "start": "20.214.78.81",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.78.92",
+      "name": "nl2data-aca-20261210-043",
+      "start": "20.214.78.92",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.78.95",
+      "name": "nl2data-aca-20261210-044",
+      "start": "20.214.78.95",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.78.100",
+      "name": "nl2data-aca-20261210-045",
+      "start": "20.214.78.100",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.78.175",
+      "name": "nl2data-aca-20261210-046",
+      "start": "20.214.78.175",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.78.198",
+      "name": "nl2data-aca-20261210-047",
+      "start": "20.214.78.198",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.80.17",
+      "name": "nl2data-aca-20261210-048",
+      "start": "20.214.80.16",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.80.35",
+      "name": "nl2data-aca-20261210-049",
+      "start": "20.214.80.34",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.80.47",
+      "name": "nl2data-aca-20261210-050",
+      "start": "20.214.80.46",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.80.67",
+      "name": "nl2data-aca-20261210-051",
+      "start": "20.214.80.66",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.81.69",
+      "name": "nl2data-aca-20261210-052",
+      "start": "20.214.81.69",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.91.170",
+      "name": "nl2data-aca-20261210-053",
+      "start": "20.214.91.170",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.91.174",
+      "name": "nl2data-aca-20261210-054",
+      "start": "20.214.91.174",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.91.182",
+      "name": "nl2data-aca-20261210-055",
+      "start": "20.214.91.182",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.91.191",
+      "name": "nl2data-aca-20261210-056",
+      "start": "20.214.91.191",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.91.209",
+      "name": "nl2data-aca-20261210-057",
+      "start": "20.214.91.209",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.91.228",
+      "name": "nl2data-aca-20261210-058",
+      "start": "20.214.91.227",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.91.231",
+      "name": "nl2data-aca-20261210-059",
+      "start": "20.214.91.231",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.91.243",
+      "name": "nl2data-aca-20261210-060",
+      "start": "20.214.91.243",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.92.19",
+      "name": "nl2data-aca-20261210-061",
+      "start": "20.214.92.19",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.92.28",
+      "name": "nl2data-aca-20261210-062",
+      "start": "20.214.92.28",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.92.31",
+      "name": "nl2data-aca-20261210-063",
+      "start": "20.214.92.31",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.92.40",
+      "name": "nl2data-aca-20261210-064",
+      "start": "20.214.92.40",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.92.60",
+      "name": "nl2data-aca-20261210-065",
+      "start": "20.214.92.60",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.92.65",
+      "name": "nl2data-aca-20261210-066",
+      "start": "20.214.92.65",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.92.73",
+      "name": "nl2data-aca-20261210-067",
+      "start": "20.214.92.73",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.92.76",
+      "name": "nl2data-aca-20261210-068",
+      "start": "20.214.92.76",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.92.80",
+      "name": "nl2data-aca-20261210-069",
+      "start": "20.214.92.80",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.92.85",
+      "name": "nl2data-aca-20261210-070",
+      "start": "20.214.92.85",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.113.18",
+      "name": "nl2data-aca-20261210-071",
+      "start": "20.214.113.18",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.113.92",
+      "name": "nl2data-aca-20261210-072",
+      "start": "20.214.113.92",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.118.42",
+      "name": "nl2data-aca-20261210-073",
+      "start": "20.214.118.42",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.118.53",
+      "name": "nl2data-aca-20261210-074",
+      "start": "20.214.118.53",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.118.57",
+      "name": "nl2data-aca-20261210-075",
+      "start": "20.214.118.57",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.118.62",
+      "name": "nl2data-aca-20261210-076",
+      "start": "20.214.118.62",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.118.100",
+      "name": "nl2data-aca-20261210-077",
+      "start": "20.214.118.100",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.118.111",
+      "name": "nl2data-aca-20261210-078",
+      "start": "20.214.118.111",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.122.177",
+      "name": "nl2data-aca-20261210-079",
+      "start": "20.214.122.177",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.122.180",
+      "name": "nl2data-aca-20261210-080",
+      "start": "20.214.122.180",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.122.206",
+      "name": "nl2data-aca-20261210-081",
+      "start": "20.214.122.206",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.122.219",
+      "name": "nl2data-aca-20261210-082",
+      "start": "20.214.122.219",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.211.107",
+      "name": "nl2data-aca-20261210-083",
+      "start": "20.214.211.107",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.211.130",
+      "name": "nl2data-aca-20261210-084",
+      "start": "20.214.211.129",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.211.142",
+      "name": "nl2data-aca-20261210-085",
+      "start": "20.214.211.142",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.211.144",
+      "name": "nl2data-aca-20261210-086",
+      "start": "20.214.211.144",
+      "status": "planned"
+    },
+    {
+      "end": "20.214.219.142",
+      "name": "nl2data-aca-20261210-087",
+      "start": "20.214.219.142",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.44.147",
+      "name": "nl2data-aca-20261210-088",
+      "start": "20.249.44.146",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.44.196",
+      "name": "nl2data-aca-20261210-089",
+      "start": "20.249.44.196",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.50.134",
+      "name": "nl2data-aca-20261210-090",
+      "start": "20.249.50.134",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.50.212",
+      "name": "nl2data-aca-20261210-091",
+      "start": "20.249.50.212",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.51.129",
+      "name": "nl2data-aca-20261210-092",
+      "start": "20.249.51.129",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.52.36",
+      "name": "nl2data-aca-20261210-093",
+      "start": "20.249.52.36",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.52.109",
+      "name": "nl2data-aca-20261210-094",
+      "start": "20.249.52.106",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.52.135",
+      "name": "nl2data-aca-20261210-095",
+      "start": "20.249.52.134",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.52.145",
+      "name": "nl2data-aca-20261210-096",
+      "start": "20.249.52.144",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.52.165",
+      "name": "nl2data-aca-20261210-097",
+      "start": "20.249.52.164",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.52.185",
+      "name": "nl2data-aca-20261210-098",
+      "start": "20.249.52.184",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.52.188",
+      "name": "nl2data-aca-20261210-099",
+      "start": "20.249.52.188",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.108.183",
+      "name": "nl2data-aca-20261210-100",
+      "start": "20.249.108.183",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.108.196",
+      "name": "nl2data-aca-20261210-101",
+      "start": "20.249.108.196",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.133.119",
+      "name": "nl2data-aca-20261210-102",
+      "start": "20.249.133.119",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.133.124",
+      "name": "nl2data-aca-20261210-103",
+      "start": "20.249.133.124",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.133.126",
+      "name": "nl2data-aca-20261210-104",
+      "start": "20.249.133.126",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.133.135",
+      "name": "nl2data-aca-20261210-105",
+      "start": "20.249.133.135",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.133.137",
+      "name": "nl2data-aca-20261210-106",
+      "start": "20.249.133.137",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.133.147",
+      "name": "nl2data-aca-20261210-107",
+      "start": "20.249.133.147",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.133.153",
+      "name": "nl2data-aca-20261210-108",
+      "start": "20.249.133.153",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.133.157",
+      "name": "nl2data-aca-20261210-109",
+      "start": "20.249.133.157",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.133.164",
+      "name": "nl2data-aca-20261210-110",
+      "start": "20.249.133.163",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.136.204",
+      "name": "nl2data-aca-20261210-111",
+      "start": "20.249.136.204",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.138.18",
+      "name": "nl2data-aca-20261210-112",
+      "start": "20.249.138.18",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.138.185",
+      "name": "nl2data-aca-20261210-113",
+      "start": "20.249.138.184",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.138.191",
+      "name": "nl2data-aca-20261210-114",
+      "start": "20.249.138.189",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.138.210",
+      "name": "nl2data-aca-20261210-115",
+      "start": "20.249.138.208",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.140.238",
+      "name": "nl2data-aca-20261210-116",
+      "start": "20.249.140.238",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.147.235",
+      "name": "nl2data-aca-20261210-117",
+      "start": "20.249.147.232",
+      "status": "planned"
+    },
+    {
+      "end": "20.249.158.237",
+      "name": "nl2data-aca-20261210-118",
+      "start": "20.249.158.237",
+      "status": "planned"
+    }
+  ],
+  "outbound_ip_count": 161,
+  "outbound_ip_sha256": "baca065f4876a62663d6a95b73c9be784a50470ab2116dd3583c811bdb03125b",
+  "previous_rules": [
+    {
+      "end": "42.115.171.43",
+      "name": "workstation-current-ip",
+      "start": "42.115.171.43"
+    },
+    {
+      "end": "20.41.99.12",
+      "name": "aca-azure-experiment-api-01",
+      "start": "20.41.99.12"
+    },
+    {
+      "end": "0.0.0.0",
+      "name": "nl2data-product-temporary-azure-services",
+      "start": "0.0.0.0"
+    }
+  ],
+  "recorded_at_utc": "2026-12-10T03:30:14.125010+00:00",
+  "server": "azure-experiment-pg-ea",
+  "state": "creating"
+}
