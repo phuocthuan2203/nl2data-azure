@@ -1,0 +1,69 @@
+--- a/product_server.py
++++ b/product_server.py
+@@ -78,17 +78,20 @@
+                             if "loan status" in prompt
+                             else None
+                         )
++                        if '"original_question": "synthetic failure"' in prompt:
++                            raise RuntimeError('synthetic model failure')
++                        is_refusal = '"original_question": "synthetic refusal"' in prompt
+                         content = json.dumps(
+                             {
+-                                "action": "answer",
+-                                "sql": query
++                                "action": "refuse" if is_refusal else "answer",
++                                "sql": None if is_refusal else query
+                                 or (
+                                     "SELECT generate_series(1,35) AS value"
+                                     if '"original_question": "rows"'
+                                     in body["messages"][0]["content"]
+                                     else "SELECT sum(amount) FROM example"
+                                 ),
+-                                "message": None,
++                                "message": "Synthetic refusal" if is_refusal else None,
+                             }
+                         )
+                     else:
+@@ -105,10 +108,15 @@
+                             synthetic["question"] = "correction"
+                         elif question in ("transactions by year", "loan status"):
+                             synthetic["question"] = "initial"
+-                        out, _ = await w4.Model().invoke_typed(
+-                            SimpleNamespace(content=prefix + "\n" + json.dumps(synthetic)), typ
+-                        )
+-                        updates = {"reason": "T2_SYNTHETIC_PRIVATE_MARKER"}
++                        if question == "synthetic failure":
++                            raise RuntimeError("synthetic model failure")
++                        if question == "synthetic refusal" and typ is IntentAssessment:
++                            out = IntentAssessment(decision="REFUSE", intent="unavailable", knowledge_needs=(), reason="Synthetic refusal")
++                        else:
++                            out, _ = await w4.Model().invoke_typed(
++                                SimpleNamespace(content=prefix + "\n" + json.dumps(synthetic)), typ
++                            )
++                        updates = {"reason": "Synthetic refusal" if question == "synthetic refusal" else "T2_SYNTHETIC_PRIVATE_MARKER"}
+                         if typ is Plan and question in ("transactions by year", "loan status"):
+                             updates["sql"] = (
+                                 "SELECT extract(year FROM date)::int AS year, count(*) FROM trans GROUP BY 1 ORDER BY 1"
+@@ -208,6 +216,22 @@
+     async with async_sessionmaker(db).begin() as s:
+         s.add(Settings(id=1, admission_enabled=True))
+         s.add(AdminSettings(id=1, initial_credits=30, enabled_engines=["baseline", "proposed"]))
++    from datetime import UTC, datetime
++    from uuid import UUID
++    from app.contracts.models import RunContext
++    from app.persistence.schema import Run
++    from app.product.schema import Admission
++    other = await app.state.product_user_service.resolve(
++        VerifiedIdentity("google", "other-fixture", "other-fixture@example.test", True))
++    historical_id = UUID("00000000-0000-4000-8000-000000000777")
++    context = RunContext(run_id=historical_id, owner_id=other.owner_id, engine="baseline",
++        target="financial", original_question="historical", profile=profile)
++    async with async_sessionmaker(db).begin() as session:
++        session.add(Run(run_id=historical_id, owner_id=other.owner_id, status="COMPLETED",
++                        terminal_action="REFUSE", context=context.model_dump(mode="json"),
++                        created_at=datetime.now(UTC), completed_at=datetime.now(UTC)))
++        await session.flush()
++        session.add(Admission(user_id=other.user_id, key="historical", request_hash="fixture", run_id=historical_id))
+     await manager.open()
+     try:
+         yield

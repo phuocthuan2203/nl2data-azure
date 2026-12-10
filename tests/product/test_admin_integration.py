@@ -131,6 +131,10 @@ def test_admin_http_settings_and_cost():
                 assert (await c.get(f'/api/runs/{rid}/usage', headers=other)).status_code == 404
                 detail = (await c.get(f'/api/admin/runs/{rid}', headers=admin)).json()
                 assert detail['cost'] == usage['cost']
+                user_evidence = (await c.get(f'/api/runs/{rid}/evidence', headers=user)).json()
+                assert detail['execution_evidence'] == user_evidence
+                assert detail['execution_evidence']['outcome_summary']['category'] == 'REFUSED'
+                assert (await c.get(f'/api/admin/runs/{rid}', headers=user)).status_code == 403
                 overview = (await c.get('/api/admin/overview', headers=admin)).json()
                 assert overview['questions'] == 1 and Decimal(overview['cost']['known_subtotal_usd']) == Decimal('1.08')
                 assert (await c.get('/api/admin/usage', headers=admin)).status_code == 200

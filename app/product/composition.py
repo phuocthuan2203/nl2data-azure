@@ -26,7 +26,8 @@ def configure_product(app: FastAPI, manager: RunManager, engine: AsyncEngine, *,
     configure_request_protection(app, browser_origin, require_https=not allow_insecure_local_origin)
     app.state.product_user_service = UserService(engine, allowed_new_emails, auto_approved_email)
     manager.product_concurrency_settings = True
-    app.state.product_admin_service = AdminService(engine, manager.engines, effective_runtime_verified=True)
+    app.state.product_admin_service = AdminService(engine, manager.engines, effective_runtime_verified=True,
+                                                   evidence_manager=manager)
     app.dependency_overrides[admin_api.current_principal] = current_principal
     app.state.product_easy_auth_trusted = easy_auth_boundary_verified is True
     app.include_router(user_router)

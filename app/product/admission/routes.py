@@ -12,8 +12,9 @@ from app.product.admin.schema import AdminSettings
 from app.product.admission.service import AdmissionClosed, IdempotencyConflict, InsufficientCredits
 from app.product.auth import require_active, require_approved
 from app.product.contracts import AccountStatus, Principal, Role
-from app.product.evidence.presentation import answer_message, project_evidence
-from app.product.evidence.outcome import outcome_category, outcome_summary
+from app.product.evidence.presentation import answer_message
+from app.product.evidence.outcome import outcome_category
+from app.product.evidence.service import execution_evidence
 from app.product.history.service import history
 from app.product.schema import User
 
@@ -112,12 +113,6 @@ def product_runs_router(admission, manager, principal_dependency):
             if owned is None:
                 raise HTTPException(404, "Run or delivered result not found")
             require_approved(principal)
-        evidence = await invoke(manager.evidence(principal.owner_id, run_id))
-        spans, _ = await invoke(manager.store.get_evidence(principal.owner_id, run_id))
-        results = await invoke(manager.store.get_candidate_results(principal.owner_id, run_id))
-        projected = project_evidence(evidence, spans, results)
-        view = await invoke(manager.poll(principal.owner_id, run_id))
-        projected['outcome_summary'] = outcome_summary(view, projected['timeline'])
-        return projected
+        return await invoke(execution_evidence(manager, principal.owner_id, run_id))
 
     return router

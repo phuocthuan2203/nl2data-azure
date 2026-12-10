@@ -43,10 +43,15 @@ def _run(row, user=None):
 
 
 class AdminService:
-    def __init__(self, engine, supported_engines, *, effective_runtime_verified=False):
+    def __init__(self, engine, supported_engines, *, effective_runtime_verified=False, evidence_manager=None):
         self.sessions = async_sessionmaker(engine, expire_on_commit=False)
         self.supported_engines = frozenset(supported_engines)
         self.effective_runtime_verified = effective_runtime_verified
+        if evidence_manager is None:
+            from app.application.run_manager import RunManager
+            from app.persistence.store import Store
+            evidence_manager = RunManager(Store(engine), {}, {})
+        self.evidence_manager = evidence_manager
 
     async def _actor(self, session, principal, *, lock=False):
         require_admin(principal)
@@ -349,7 +354,12 @@ class AdminService:
             row = await session.scalar(query)
             if row is None:
                 raise HTTPException(404, "Run not found")
-            return await self._measurement(session, row, await self._prices(session))
+            result = await self._measurement(session, row, await self._prices(session))
+            owner_id = row.owner_id
+        if not owner_only:
+            from app.product.evidence.service import execution_evidence
+            result['execution_evidence'] = await execution_evidence(self.evidence_manager, owner_id, run_id)
+        return result
 
     async def overview(self, principal, *, start=None, end=None, user_id=None, engine=None):
         async with self.sessions() as session:
