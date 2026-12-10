@@ -34,15 +34,18 @@ def main():
     approved = {item["name"] for item in ledger["new_rules"]}
     missing_rules = approved - by_name.keys()
     unexpected_rules = {name for name in by_name if name.startswith("nl2data-aca-20261210-")} - approved
+    changed_rules = sum(1 for rule in ledger["new_rules"] if rule["name"] in by_name and
+                        (by_name[rule["name"]]["startIpAddress"], by_name[rule["name"]]["endIpAddress"])
+                        != (rule["start"], rule["end"]))
     ranges = [(by_name[name]["startIpAddress"], by_name[name]["endIpAddress"])
               for name in approved & by_name.keys()]
     missing_ips, extra_ips = coverage(outbound, ranges)
-    broad_present = "nl2data-product-temporary-azure-services" in by_name
+    broad_present = any(item["startIpAddress"] == item["endIpAddress"] == "0.0.0.0" for item in current)
     print(f"Outbound IPs: {len(set(outbound))}; missing IPs: {len(missing_ips)}; "
           f"extra IPs: {len(extra_ips)}; missing rules: {len(missing_rules)}; "
-          f"unexpected trial rules: {len(unexpected_rules)}; "
+          f"changed rules: {changed_rules}; unexpected trial rules: {len(unexpected_rules)}; "
           f"temporary broad rule present: {broad_present}")
-    return int(bool(missing_ips or extra_ips or missing_rules or unexpected_rules or broad_present))
+    return int(bool(missing_ips or extra_ips or missing_rules or changed_rules or unexpected_rules or broad_present))
 
 
 if __name__ == "__main__":
