@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.application.run_manager import InvalidTransition, QueueFull
 from app.contracts.models import ResumeRequest, StartRequest
+from app.persistence.schema import Run
 from app.product.admin.schema import AdminSettings
 from app.product.admission.service import AdmissionClosed, IdempotencyConflict, InsufficientCredits
 from app.product.auth import require_active, require_approved
@@ -96,6 +97,13 @@ def product_runs_router(admission, manager, principal_dependency):
     @router.get("/{run_id}/evidence")
     async def evidence(run_id: UUID, principal=Depends(principal_dependency)):
         require_active(principal)
+        if principal.status == AccountStatus.PENDING:
+            async with manager.store.sessions() as session:
+                owned = await session.scalar(select(Run.run_id).where(
+                    Run.run_id == run_id, Run.owner_id == principal.owner_id))
+            if owned is None:
+                raise HTTPException(404, "Run or delivered result not found")
+            require_approved(principal)
         evidence = await invoke(manager.evidence(principal.owner_id, run_id))
         spans, _ = await invoke(manager.store.get_evidence(principal.owner_id, run_id))
         results = await invoke(manager.store.get_candidate_results(principal.owner_id, run_id))

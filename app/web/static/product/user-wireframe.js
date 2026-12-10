@@ -22,6 +22,13 @@ function updateApproval() {
   notice.hidden = approved;
   notice.textContent = pending ? 'Your account is pending approval. You can submit questions once an administrator approves your access.' : 'Your account access is unavailable.';
   submit.disabled = !approved || !supported?.engines?.length || !supported?.profiles?.length;
+  $('trace-toggle').hidden = !approved;
+  $('trace-toggle').disabled = !approved;
+  if (!approved) {
+    $('trace').hidden = true;
+    $('trace-toggle').setAttribute('aria-expanded', 'false');
+    $('evidence-frame').srcdoc = '';
+  }
   if (pending) approvalTimer = setTimeout(() => refresh().catch(showError), 15000);
 }
 async function refresh() {

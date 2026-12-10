@@ -81,6 +81,8 @@ def test_approval_migration_enrollment_and_admission():
                 assert response.status_code == 403 and response.json()['detail'] == 'Approval required'
                 assert (await client.patch(f'/api/admin/users/{pending.user_id}', json={'status': 'ACTIVE'})).status_code == 403
                 assert (await client.get('/api/runs/00000000-0000-4000-8000-000000000011/result')).status_code == 404
+                state['principal'] = existing
+                assert (await client.get('/api/runs/00000000-0000-4000-8000-000000000011/evidence')).status_code == 403
                 state['principal'] = admin
                 assert (await client.get('/api/admin/users', params={'status': 'PENDING'})).status_code == 200
                 assert (await client.patch(f'/api/admin/users/{pending.user_id}', json={'status': 'ACTIVE'})).status_code == 200
@@ -112,6 +114,9 @@ def test_approval_migration_enrollment_and_admission():
                 while any([(await manager.poll(approved.owner_id, v.run_id)).status != RunStatus.WAITING for v in views]):
                     await asyncio.sleep(.01)
             assert (await users.me(approved))['credits'] == 28
+            state['principal'] = approved
+            async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
+                assert (await client.get(f'/api/runs/{views[0].run_id}/evidence')).status_code == 200
             await admin_service.change_user(admin, pending.user_id, status='PENDING')
             with pytest.raises(HTTPException):
                 await admission.admit(approved, req, 'revoked')  # stale active principal
@@ -125,6 +130,8 @@ def test_approval_migration_enrollment_and_admission():
             async with AsyncClient(transport=ASGITransport(app=app), base_url='http://test') as client:
                 assert (await client.get(f'/api/runs/{views[0].run_id}')).json()['response'] is None
                 assert (await client.get(f'/api/runs/{views[0].run_id}/result')).status_code == 403
+                assert (await client.get(f'/api/runs/{views[0].run_id}/evidence')).status_code == 403
+                assert (await client.get('/api/runs/00000000-0000-4000-8000-000000000011/evidence')).status_code == 404
                 assert (await client.post(f'/api/runs/{views[0].run_id}/clarifications', json={'reply': 'yes'})).status_code == 403
         finally:
             await manager.close()
