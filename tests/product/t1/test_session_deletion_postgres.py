@@ -142,3 +142,44 @@ def test_session_deletion_end_to_end():
             await manager.close()
             await db.dispose()
     asyncio.run(run())
+
+
+def test_downgrade_cannot_reveal_deleted_sessions():
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+
+    assert URL.rsplit('/', 1)[-1] == 'deletion_test'
+
+    async def run():
+        db = create_async_engine(URL)
+        owner, run_id = uuid4(), uuid4()
+        now = datetime.now(UTC)
+        try:
+            async with db.begin() as conn:
+                await conn.execute(User.__table__.insert().values(
+                    id=owner, provider='google', subject=str(owner), role='USER',
+                    status='ACTIVE', credits=30, created_at=now))
+                await conn.execute(Run.__table__.insert().values(
+                    run_id=run_id, owner_id=str(owner), status='COMPLETED', context={}, created_at=now))
+                await conn.execute(Admission.__table__.insert().values(
+                    user_id=owner, key='rollback-guard', request_hash='fixture',
+                    run_id=run_id, deleted_at=now))
+
+            def downgrade(connection):
+                config = Config()
+                config.set_main_option('script_location', 'migrations')
+                config.attributes['connection'] = connection
+                command.downgrade(config, '0080_concurrent_run_limit')
+
+            with pytest.raises(DBAPIError, match='Cannot remove session deletion markers'):
+                async with db.begin() as conn:
+                    await conn.run_sync(downgrade)
+            async with db.connect() as conn:
+                assert (await conn.execute(text('SELECT version_num FROM alembic_version'))).scalar_one() == '0090_session_soft_delete'
+                assert (await conn.execute(select(Admission.deleted_at).where(Admission.run_id == run_id))).scalar_one() is not None
+        finally:
+            await db.dispose()
+
+    asyncio.run(run())

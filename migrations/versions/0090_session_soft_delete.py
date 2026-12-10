@@ -16,4 +16,11 @@ def upgrade():
 
 
 def downgrade():
+    # A prior binary cannot enforce existing soft-delete markers.
+    op.execute("LOCK TABLE product_admissions IN ACCESS EXCLUSIVE MODE")
+    op.execute("""DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM product_admissions WHERE deleted_at IS NOT NULL) THEN
+            RAISE EXCEPTION 'Cannot remove session deletion markers while deleted sessions exist';
+        END IF;
+    END $$""")
     op.drop_column('product_admissions', 'deleted_at')
