@@ -55,3 +55,19 @@ def test_headers_fail_closed_until_boundary_explicitly_configured():
     with pytest.raises(HTTPException) as error:
         asyncio.run(get_identity(request(supplied * 2)))
     assert error.value.status_code == 401
+
+
+def test_rejected_principal_diagnostics_do_not_log_claim_values(caplog):
+    subject = "private-subject-sentinel"
+    email = "private-email-sentinel@example.test"
+    with pytest.raises(HTTPException):
+        decode_principal(encoded([
+            ("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier", subject),
+            ("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress", email),
+            ("email_verified", "false"),
+        ]))
+    assert "nameidentifier" in caplog.text
+    assert "emailaddress" in caplog.text
+    assert subject not in caplog.text
+    assert email not in caplog.text
+    assert "false" not in caplog.text

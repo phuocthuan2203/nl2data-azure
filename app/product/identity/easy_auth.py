@@ -3,11 +3,19 @@
 import base64
 import binascii
 import json
+import logging
 from dataclasses import dataclass
 
 from fastapi import HTTPException, Request
 
 from app.product.contracts import VerifiedIdentity
+
+logger = logging.getLogger(__name__)
+_DIAGNOSTIC_TYPES = (
+    "sub", "email", "email_verified",
+    "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier",
+    "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+)
 
 
 @dataclass(frozen=True)
@@ -21,6 +29,7 @@ def _unauthorized() -> HTTPException:
 
 
 def decode_principal(encoded: str) -> IdentityProfile:
+    payload = None
     try:
         if len(encoded) > 32768:
             raise ValueError("principal too large")
@@ -51,6 +60,15 @@ def decode_principal(encoded: str) -> IdentityProfile:
         return IdentityProfile(VerifiedIdentity("google", subject, email, True),
                                selected.get("name") or None)
     except (ValueError, TypeError, KeyError, AttributeError, binascii.Error, UnicodeDecodeError):
+        # Log only a fixed allowlist of claim types and counts, never claim values.
+        claims = payload.get("claims") if isinstance(payload, dict) else None
+        claims = claims if isinstance(claims, list) and len(claims) <= 256 else []
+        counts = {typ: sum(isinstance(claim, dict) and claim.get("typ") == typ
+                           for claim in claims) for typ in _DIAGNOSTIC_TYPES}
+        provider = payload.get("auth_typ") if isinstance(payload, dict) else None
+        logger.warning("Easy Auth principal rejected provider=%s claim_counts=%s",
+                       "google" if isinstance(provider, str) and provider.lower() == "google" else "other-or-missing",
+                       counts)
         raise _unauthorized() from None
 
 
