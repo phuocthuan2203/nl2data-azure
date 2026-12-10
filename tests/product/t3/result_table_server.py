@@ -13,9 +13,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/product/user":
             data = (WEB / "templates/product/user.html").read_bytes()
             mime = "text/html"
-        elif path in {"/product-assets/wireframe-common.js", "/product-assets/user-wireframe.js"}:
+        elif path in {"/product-assets/wireframe-common.js", "/product-assets/user-wireframe.js",
+                      "/product-assets/evidence-template.html"}:
             data = (WEB / "static/product" / path.rsplit("/", 1)[-1]).read_bytes()
-            mime = "text/javascript"
+            mime = "text/html" if path.endswith(".html") else "text/javascript"
         else:
             if path == "/api/me":
                 payload = {"role": "USER", "credits": 3}
@@ -26,6 +27,16 @@ class Handler(BaseHTTPRequestHandler):
                     {"run_id": name, "engine": name, "question": "Test", "status": "COMPLETED"}
                     for name in ("Baseline", "Proposed")
                 ]}
+            elif path in {"/api/runs/Baseline/evidence", "/api/runs/Proposed/evidence"}:
+                payload = {"spans": [], "usage": [{"model": "test-model", "status": "success",
+                           "input_tokens": 10, "output_tokens": None, "duration_ms": 1200,
+                           "invocation_id": "example"}], "candidates": []}
+            elif path in {"/api/runs/Baseline/usage", "/api/runs/Proposed/usage"}:
+                payload = {"usage": {}, "cost": {"known_subtotal_usd": 0.00000003,
+                           "currency": "USD", "completeness": "complete"},
+                           "durations": {}, "attempts": [{"invocation_id": "example",
+                           "cost": {"known_subtotal_usd": 0.00000003,
+                                    "completeness": "complete"}}]}
             elif path in {"/api/runs/Baseline/result", "/api/runs/Proposed/result"}:
                 payload = {"result": {
                     "columns": [{"name": "District"}, {"name": "Value"}],

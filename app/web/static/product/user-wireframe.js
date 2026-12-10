@@ -212,6 +212,22 @@ async function openRun(id, question, engine) {
   }
   await update();
 }
+function decimalCurrency(value) {
+  if (value == null) return '—';
+  const text = String(value);
+  const match = /^(-?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(text);
+  if (!match) return '$' + text;
+  const digits = match[2] + (match[3] || '');
+  const point = match[2].length + Number(match[4]);
+  const decimal = point <= 0 ? '0.' + '0'.repeat(-point) + digits :
+    point >= digits.length ? digits + '0'.repeat(point - digits.length) :
+      digits.slice(0, point) + '.' + digits.slice(point);
+  return '$' + match[1] + decimal;
+}
+function readableDuration(ms) {
+  if (ms == null) return '—';
+  return ms < 1000 ? `${ms} ms` : `${Number((ms / 1000).toFixed(2))} s`;
+}
 async function trace() {
   const [e, u, response] = await Promise.all([
     api(`/api/runs/${ selected }/evidence`),
@@ -229,7 +245,7 @@ async function trace() {
     u.usage.embedding_attempted_items == null ? null : `${u.usage.embedding_attempted_items} / ${val(u.usage.embedding_successful_items)}`
   ].forEach((v, i) => tiles[i].textContent = val(v));
   sections[0].querySelector('.subtle').textContent = `${ val(u.usage.chat_invocations) } chat invocations · ${ val(u.usage.chat_attempts) } attempts`;
-  sections[0].querySelector('.cost-total b').textContent = u.cost.known_subtotal_usd == null ? 'Unavailable' : `${ money(u.cost.known_subtotal_usd) } ${ u.cost.currency } · ${ u.cost.completeness }${ u.cost.completeness === 'partial' ? ' subtotal' : '' }`;
+  sections[0].querySelector('.cost-total b').textContent = u.cost.known_subtotal_usd == null ? 'Unavailable' : `${ decimalCurrency(u.cost.known_subtotal_usd) } ${ u.cost.currency } · ${ u.cost.completeness }${ u.cost.completeness === 'partial' ? ' subtotal' : '' }`;
   sections[0].querySelector('.cost-total small').textContent = (u.cost.provenance || []).map(p => `${ p.version } · ${ val(p.verification_status) } · ${ val(p.region) }${ p.reference_region ? ' \xB7 reference ' + p.reference_region : '' }${ p.verification_note ? ' \xB7 ' + p.verification_note : '' }`).join('; ') || 'Pricing provenance unavailable.';
   sections[1].querySelector('.subtle').textContent = u.durations.complete ? 'Complete' : 'Incomplete';
   const times = [
@@ -307,27 +323,29 @@ async function trace() {
   const tbody = sections[4].querySelector('tbody');
   for (const item of e.usage || []) {
     const tr = doc.createElement('tr');
-    for (const v of [
+    const values = [
         (e.spans || []).find(span => span.span_id === item.span_id)?.attributes?.kind,
         item.model,
         item.status,
         item.input_tokens,
         item.output_tokens,
-        item.duration_ms,
+        readableDuration(item.duration_ms),
         (() => { const c = (u.attempts || []).find(a => a.invocation_id === item.invocation_id)?.cost;
-          return c?.known_subtotal_usd == null ? null : `${money(c.known_subtotal_usd)} · ${c.completeness}`; })()
-      ]) {
+          return c?.known_subtotal_usd == null ? null : `${decimalCurrency(c.known_subtotal_usd)} · ${c.completeness}`; })()
+      ];
+    values.forEach((v, index) => {
       const td = doc.createElement('td');
-      td.textContent = val(v);
+      td.textContent = v == null ? '—' : val(v);
+      if (index >= 3) td.className = 'right';
       tr.append(td);
-    }
+    });
     tbody.append(tr);
   }
   const frame = $('evidence-frame');
   frame.onload = () => {
     const resize = () => {
       if (frame.contentDocument?.body)
-        frame.style.height = Math.max(frame.contentDocument.body.scrollHeight, frame.contentDocument.documentElement.scrollHeight) + 'px';
+        frame.style.height = Math.ceil(frame.contentDocument.body.getBoundingClientRect().height) + 'px';
     };
     resize();
     if (window.ResizeObserver)
