@@ -92,20 +92,21 @@ def _safe_queries(queries):
 
 def _items(payload, catalog):
     items = payload.get('items')
-    if not isinstance(items, (list, tuple)):
-        return []
+    items = items if isinstance(items, (list, tuple)) else ()
+    by_id = {item.get('knowledge_id'): item for item in items[:100]
+             if isinstance(item, dict) and isinstance(item.get('knowledge_id'), str)}
+    ids = _ids(payload.get('ids', payload.get('knowledge_ids')))
+    ids = list(dict.fromkeys((*ids, *_ids(list(by_id)))))
     result = []
-    for item in items[:100]:
-        if not isinstance(item, dict):
-            continue
-        key = item.get('knowledge_id')
-        if not isinstance(key, str) or key not in catalog:
-            continue
+    for key in ids[:100]:
+        item = by_id.get(key, {})
         score = item.get('score')
         score = float(score) if type(score) in (int, float) and math.isfinite(score) else None
         rank = item.get('rank')
         rank = rank if type(rank) is int and 0 < rank <= 10000 else None
-        result.append({**catalog[key], 'score': score, 'rank': rank})
+        result.append({**catalog.get(key, {'id': key, 'title': None, 'statement': None, 'source': None}),
+                       'availability': 'available' if key in catalog else 'unavailable',
+                       'score': score, 'rank': rank})
     return result
 
 

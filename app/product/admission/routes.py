@@ -11,6 +11,7 @@ from app.product.admin.schema import AdminSettings
 from app.product.admission.service import AdmissionClosed, IdempotencyConflict, InsufficientCredits
 from app.product.auth import require_active
 from app.product.evidence.presentation import answer_message, project_evidence
+from app.product.evidence.outcome import outcome_category, outcome_summary
 from app.product.history.service import history
 from app.product.schema import User
 
@@ -37,7 +38,7 @@ def product_runs_router(admission, manager, principal_dependency):
             result = await invoke(manager.result(owner_id, view.run_id))
             view = view.model_copy(update={"response": view.response.model_copy(
                 update={"message": answer_message(result.result)})})
-        return view
+        return {**view.model_dump(), 'outcome_category': outcome_category(view)}
 
     @router.get("/engines")
     async def engines(principal=Depends(principal_dependency)):
@@ -92,6 +93,9 @@ def product_runs_router(admission, manager, principal_dependency):
         evidence = await invoke(manager.evidence(principal.owner_id, run_id))
         spans, _ = await invoke(manager.store.get_evidence(principal.owner_id, run_id))
         results = await invoke(manager.store.get_candidate_results(principal.owner_id, run_id))
-        return project_evidence(evidence, spans, results)
+        projected = project_evidence(evidence, spans, results)
+        view = await invoke(manager.poll(principal.owner_id, run_id))
+        projected['outcome_summary'] = outcome_summary(view, projected['timeline'])
+        return projected
 
     return router

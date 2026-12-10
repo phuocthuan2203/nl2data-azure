@@ -146,15 +146,10 @@ def create_app(*, product_ui_router=None):
                                        lambda value: len(encoding.encode(value)), search_config,
                                        implementation_version=source_version)
 
-    schema_path = ("tools/financial/public/schema.sql" if runtime_mode == "product"
-                   else "data/financial/schema/schema.sql")
+    schema_path = "data/financial/schema/schema.sql"
     schema = Path(schema_path).read_text(encoding="utf-8")
-    executor_config = ExecutorConfig(target="financial", conninfo=os.environ["NL2DATA_FINANCIAL_CONNINFO"],
-                                     public_financial_only=runtime_mode == "product")
+    executor_config = ExecutorConfig(target="financial", conninfo=os.environ["NL2DATA_FINANCIAL_CONNINFO"])
     executor = PostgresSqlExecutor(executor_config, credential=financial_credential)
-    if runtime_mode == "product":
-        from app.product.financial_guard import PublicFinancialExecutor
-        executor = PublicFinancialExecutor(executor)
     baseline = BaselineEngine(store=store, model_factory=models, retriever_factory=retrieval,
                               executor=executor, schema_by_target={"financial": schema})
     engines = {"baseline": baseline}

@@ -86,6 +86,9 @@ async def test_product_route_preserves_owner_boundary_and_sanitizes():
             return []
     class Manager:
         store = Store()
+        async def poll(self, owner, run):
+            from app.contracts.models import RunStatus, RunView
+            return RunView(run_id=run, owner_id=owner, status=RunStatus.PROCESSING)
         async def evidence(self, owner, run):
             if run != run_id or owner != principal.owner_id:
                 raise LookupError()

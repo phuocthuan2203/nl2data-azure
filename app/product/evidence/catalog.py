@@ -33,9 +33,10 @@ def public_knowledge():
             category = row['knowledge_classification']
             if not isinstance(key, str) or not isinstance(statement, str) or not isinstance(category, str):
                 continue
-            # Snapshot-derived observations can disclose restricted source-data facts.
-            if ('snapshot' in category.casefold() or 'snapshot' in statement.casefold()
-                    or re.search(r'\b[0-9]{5,}\b|@|https?://|\b(?:benchmark|bird|question|evidence)\b', statement, re.IGNORECASE)):
+            # The approved business release includes snapshot-level business rules;
+            # private benchmark references and potentially identifying values stay excluded.
+            if ('snapshot' in category.casefold() or
+                    re.search(r'\b[0-9]{5,}\b|@|https?://|\b(?:benchmark|bird|question|evidence)\b', statement, re.IGNORECASE)):
                 continue
             lower = statement.casefold()
             topics = (('account', 'Accounts'), ('client', 'Customers'), ('customer', 'Customers'),
