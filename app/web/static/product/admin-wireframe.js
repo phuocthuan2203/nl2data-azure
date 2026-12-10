@@ -246,13 +246,23 @@ async function openRun(run) {
   write(fields[1], run.engine);
   write(fields[2], detail.durations.processing_seconds == null ? null : `${ detail.durations.processing_seconds } s`);
   write(d.querySelector('.notice'), run.error?.message || run.outcome_reason || 'No failure information recorded.');
-  const evidence = d.querySelector('details p');
-  evidence.textContent = JSON.stringify({
-    evidence: detail.evidence,
-    usage: detail.usage,
-    durations: detail.durations,
-    cost: detail.cost
-  }, null, 2);
+  const disclosure = $('admin-evidence');
+  disclosure.open = false;
+  $('admin-evidence-frame').srcdoc = '';
+  $('admin-evidence-status').textContent = '';
+  disclosure.ontoggle = async () => {
+    if (!disclosure.open || currentRun !== detail) return;
+    const status = $('admin-evidence-status');
+    status.textContent = 'Loading execution evidence…';
+    try {
+      const structured = detail.execution_evidence || {};
+      const runStatus = {status: run.status, terminal_action: run.outcome === 'refused' ? 'REFUSE' : null};
+      await renderExecutionTrace(structured, detail, runStatus, $('admin-evidence-frame'), () => currentRun === detail && disclosure.open);
+      if (currentRun === detail) status.textContent = detail.execution_evidence ? '' : 'Detailed execution evidence is unavailable for this run.';
+    } catch (error) {
+      if (currentRun === detail) status.textContent = 'Execution evidence is unavailable.';
+    }
+  };
   $('run-list').hidden = true;
   d.hidden = false;
 }

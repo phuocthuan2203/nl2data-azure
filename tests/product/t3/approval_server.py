@@ -24,8 +24,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(state)
         if path in ('/product/user', '/product/admin'):
             return self.reply((WEB / 'templates/product' / (path.rsplit('/', 1)[-1] + '.html')).read_bytes(), content_type='text/html')
-        if path in ('/product-assets/wireframe-common.js', '/product-assets/user-wireframe.js', '/product-assets/admin-wireframe.js'):
-            return self.reply((WEB / 'static/product' / path.rsplit('/', 1)[-1]).read_bytes(), content_type='text/javascript')
+        if path in ('/product-assets/wireframe-common.js', '/product-assets/user-wireframe.js', '/product-assets/admin-wireframe.js', '/product-assets/evidence-template.html'):
+            return self.reply((WEB / 'static/product' / path.rsplit('/', 1)[-1]).read_bytes(), content_type='text/html' if path.endswith('.html') else 'text/javascript')
         if path == '/api/me':
             return self.reply({'role': state['role'], 'status': state['status'] if state['role'] == 'USER' else 'ACTIVE', 'credits': 3, 'display_name': 'Test user'})
         if path == '/api/runs/engines':
@@ -34,6 +34,28 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({'items': [{'run_id': 'old', 'question': 'Previous question', 'engine': 'Baseline', 'status': 'COMPLETED'}], 'next_offset': None})
         if path == '/api/runs/old':
             return self.reply({'status': 'COMPLETED', 'terminal_action': 'ANSWER', 'response': None if state['status'] == 'PENDING' else {'message': 'An earlier answer.'}})
+        if path.startswith('/api/admin/runs/'):
+            if state['role'] != 'ADMIN':
+                return self.reply({'detail': 'Forbidden'}, 403)
+            run_id = path.rsplit('/', 1)[-1]
+            detail = {'usage': {'input_tokens': 5, 'output_tokens': 2, 'cached_tokens': None,
+                                'chat_invocations': 1, 'chat_attempts': 1},
+                      'durations': {'complete': True, 'queue_wait_seconds': 0.1,
+                                    'processing_seconds': 1.2, 'clarification_wait_seconds': 0},
+                      'cost': {'known_subtotal_usd': '0.00000003', 'currency': 'USD',
+                               'completeness': 'complete'}, 'attempts': []}
+            if run_id.startswith('new'):
+                detail['execution_evidence'] = {'timeline': [{'id': 's1', 'sequence': 1,
+                    'component': 'Knowledge retrieval', 'responsibility': 'Retrieve knowledge',
+                    'status': 'success', 'duration_ms': 12, 'events': [{'kind': 'retrieval',
+                    'data': {'retrieved_ids': ['K001'], 'items': [{'id': 'K001',
+                    'statement': 'Recorded public statement'}]}}]}], 'usage': [], 'candidates': []}
+                if run_id.endswith('failed'):
+                    detail['execution_evidence']['outcome_summary'] = {'category': 'FAILED',
+                        'component': 'Knowledge retrieval', 'reason': 'Recorded failure',
+                        'span_id': 's1', 'supporting_evidence': [{'span_id': 's1', 'kind': 'retrieval',
+                        'data': {}, 'disposition': 'terminal'}]}
+            return self.reply(detail)
         if path == '/api/admin/users':
             return self.reply({'items': [{'id': 'user-1', 'role': 'USER', 'status': state['status'], 'credits': 3, 'display_name': 'Ordinary user', 'email': 'user@example.test'}], 'total': 1})
         if path == '/api/admin/users/user-1/credit-activity':

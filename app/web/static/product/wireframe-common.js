@@ -139,3 +139,251 @@ async function identity(role) {
     return null;
   }
 }
+
+function decimalCurrency(value) {
+  if (value == null) return '—';
+  const text = String(value);
+  const match = /^(-?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(text);
+  if (!match) return '$' + text;
+  const digits = match[2] + (match[3] || '');
+  const point = match[2].length + Number(match[4]);
+  const decimal = point <= 0 ? '0.' + '0'.repeat(-point) + digits :
+    point >= digits.length ? digits + '0'.repeat(point - digits.length) :
+      digits.slice(0, point) + '.' + digits.slice(point);
+  return '$' + match[1] + decimal;
+}
+function readableDuration(ms) {
+  if (ms == null) return '—';
+  const number = Number(ms);
+  if (!Number.isFinite(number) || number < 0) return '—';
+  const amount = number < 1000 ? number : number / 1000;
+  const formatted = amount > 0 && amount < 0.005 ? decimalCurrency(amount.toPrecision(2)).slice(1) : amount.toFixed(2);
+  return `${formatted} ${number < 1000 ? 'ms' : 's'}`;
+}
+async function renderExecutionTrace(e, u, currentRun, frame, isCurrent = () => true) {
+  const response = await fetch('/product-assets/evidence-template.html');
+  if (!response.ok) throw new Error('Trace template unavailable.');
+  const template = await response.text();
+  if (!isCurrent()) return;
+  const doc = new DOMParser().parseFromString(template, 'text/html'), sections = doc.querySelectorAll('section.panel');
+  const tiles = sections[0].querySelectorAll('.usage-tile strong');
+  [
+    u.usage.input_tokens,
+    u.usage.output_tokens,
+    u.usage.cached_tokens,
+    u.usage.embedding_attempted_items == null ? null : `${u.usage.embedding_attempted_items} / ${val(u.usage.embedding_successful_items)}`
+  ].forEach((v, i) => tiles[i].textContent = val(v));
+  sections[0].querySelector('.subtle').textContent = `${ val(u.usage.chat_invocations) } chat invocations · ${ val(u.usage.chat_attempts) } attempts`;
+  sections[0].querySelector('.cost-total b').textContent = u.cost.known_subtotal_usd == null ? 'Unavailable' : `${ money(u.cost.known_subtotal_usd) } ${ u.cost.currency } · ${ u.cost.completeness }${ u.cost.completeness === 'partial' ? ' subtotal' : '' }`;
+  sections[0].querySelector('.cost-total small').textContent = (u.cost.provenance || []).map(p => `${ p.version } · ${ val(p.verification_status) } · ${ val(p.region) }${ p.reference_region ? ' \xB7 reference ' + p.reference_region : '' }${ p.verification_note ? ' \xB7 ' + p.verification_note : '' }`).join('; ') || 'Pricing provenance unavailable.';
+  sections[1].querySelector('.subtle').textContent = u.durations.complete ? 'Complete' : 'Incomplete';
+  const times = [
+      u.durations.queue_wait_seconds,
+      u.durations.processing_seconds,
+      u.durations.clarification_wait_seconds
+    ], total = times.reduce((a, b) => a + (b || 0), 0);
+  sections[1].querySelectorAll('.timebar span').forEach((span, i) => {
+    span.style.flex = `0 0 ${total && times[i] != null ? times[i] / total * 100 : 0}%`;
+    span.title = `${ [
+      'Queue',
+      'Processing',
+      'Clarification wait'
+    ][i] } · ${ val(times[i]) } seconds`;
+  });
+  sections[1].querySelectorAll('.duration-legend span').forEach((span, i) => {
+    const icon = span.querySelector('i');
+    span.replaceChildren(icon, doc.createTextNode(`${ [
+      'Queue',
+      'Processing',
+      'Clarification wait'
+    ][i] } · ${ val(times[i]) } s`));
+  });
+  const timeline = sections[2].querySelector('.timeline');
+  const fallbackCategory = currentRun?.outcome_category || (currentRun?.status === 'FAILED' ? 'FAILED' : currentRun?.terminal_action === 'REFUSE' ? 'REFUSED' : null);
+  const recordedOutcome = e.outcome_summary || (fallbackCategory === 'FAILED' || fallbackCategory === 'REFUSED' ? {category: fallbackCategory, reason: currentRun.error?.message || currentRun.response?.message || currentRun.outcome_reason} : null);
+  const category = recordedOutcome?.category;
+  const terminalCategory = currentRun?.outcome_category || (currentRun?.status === 'FAILED' ? 'FAILED' : currentRun?.terminal_action === 'REFUSE' ? 'REFUSED' : null);
+  if ((category === 'FAILED' || category === 'REFUSED') && category === terminalCategory) {
+    const summary = doc.createElement('div'); summary.className = 'outcome-summary';
+    const title = doc.createElement('strong'); title.textContent = `Outcome: ${category === 'FAILED' ? 'Failed' : 'Refused'}`; summary.append(title);
+    for (const [label, field] of [['Component', 'component'], ['Reason', 'reason']]) if (recordedOutcome[field]) {
+      const line = doc.createElement('p'); line.textContent = `${label}: ${recordedOutcome[field]}`; summary.append(line);
+    }
+    const terminal = (recordedOutcome.supporting_evidence || []).find(item => item.disposition === 'terminal' && item.span_id === recordedOutcome.span_id);
+    const target = (e.timeline || []).find(entry => entry.id === recordedOutcome.span_id);
+    if (target && terminal) {
+      const matches = (target.events || []).map((event, index) => ({event, index})).filter(({event}) =>
+        event.kind === terminal.kind && Object.entries(terminal.data || {}).every(([key, value]) => JSON.stringify(event.data?.[key]) === JSON.stringify(value)));
+      const navigate = doc.createElement('button'); navigate.type = 'button'; navigate.textContent = 'View relevant step';
+      navigate.dataset.targetSpan = target.id;
+      if (matches.length === 1) navigate.dataset.eventIndex = String(matches[0].index);
+      summary.append(navigate);
+    }
+    timeline.before(summary);
+  }
+  timeline.classList.add('bounded-timeline');
+  timeline.tabIndex = 0;
+  timeline.setAttribute('aria-label', 'Scrollable execution timeline');
+  const entries = Array.isArray(e.timeline) ? e.timeline : [];
+  if (!entries.length) {
+    const empty = doc.createElement('p');
+    empty.textContent = 'Timeline evidence is unavailable for this run.';
+    timeline.append(empty);
+  }
+  const selectedKnowledge = new Set(entries.flatMap(entry => (entry.events || []).flatMap(event => event.data?.selected_ids || [])));
+  const nodes = new Map();
+  for (const item of entries) {
+    const step = doc.createElement('div'); step.className = 'step'; step.dataset.spanId = item.id;
+    const head = doc.createElement('div'); head.className = 'step-head';
+    const name = doc.createElement('span'); name.className = 'op'; name.textContent = item.component || 'Recorded operation';
+    const duration = doc.createElement('span'); duration.className = 'duration';
+    duration.textContent = `${item.status || 'Unavailable'} · ${readableDuration(item.duration_ms)}`;
+    head.append(name, duration); step.append(head);
+    const responsibility = doc.createElement('div'); responsibility.className = 'step-meta';
+    responsibility.textContent = `${item.sequence != null ? '#' + item.sequence + ' · ' : ''}${item.responsibility || 'Responsibility unavailable.'}`; step.append(responsibility);
+    const parent = entries.find(entry => entry.id === item.parent_id);
+    if (item.parent_id) {
+      const relationship = doc.createElement('div'); relationship.className = 'step-meta';
+      relationship.textContent = parent ? `Within: ${parent.component || 'Recorded operation'} · #${parent.sequence ?? '—'}` : 'Parent operation unavailable';
+      step.append(relationship);
+    }
+    const detail = doc.createElement('details'); detail.className = 'event';
+    const summary = doc.createElement('summary'); summary.textContent = 'Component details'; detail.append(summary);
+    const body = doc.createElement('div'); body.className = 'evidence-details';
+    const add = (label, text) => { const p = doc.createElement('p'); p.textContent = `${label}: ${text}`; body.append(p); };
+    add('Started', item.started_at || 'Unavailable');
+    add('Ended', item.ended_at || 'Unavailable');
+    add('Model purpose', item.model_purpose || 'Unavailable');
+    const input = item.input_summary, output = item.output_summary;
+    if (item.operation === 'product.model_summary') {
+      const inputParts = [];
+      if (input?.question) inputParts.push(`Question: ${input.question}`);
+      if (input?.intent) inputParts.push(`Intent: ${input.intent}`);
+      if (input?.knowledge_needs?.length) inputParts.push(`Knowledge needs: ${input.knowledge_needs.join(', ')}`);
+      if (input?.sql) inputParts.push(`Validation SQL: ${input.sql}`);
+      if (input?.execution_status) inputParts.push(`Execution status: ${input.execution_status}`);
+      if (input?.knowledge_ids?.length) inputParts.push(`Knowledge: ${input.knowledge_ids.join(', ')}`);
+      if (input?.fields?.length) inputParts.push(`Recorded fields: ${input.fields.join(', ')}`);
+      const outputParts = [];
+      if (output?.decision) outputParts.push(`Decision: ${output.decision}`);
+      if (output?.intent) outputParts.push(`Intent: ${output.intent}`);
+      if (output?.knowledge_needs?.length) outputParts.push(`Knowledge needs: ${output.knowledge_needs.join(', ')}`);
+      if (output?.sql) outputParts.push(`Public SQL: ${output.sql}`);
+      if (output?.requirement_count != null) outputParts.push(`Requirements: ${output.requirement_count}`);
+      if (output?.requirement_status_counts && Object.keys(output.requirement_status_counts).length) outputParts.push(`Validation: ${Object.entries(output.requirement_status_counts).map(([status, count]) => `${status} ${count}`).join(', ')}`);
+      add('Input', inputParts.join(' · ') || 'Unavailable');
+      add('Output', outputParts.join(' · ') || 'Unavailable');
+    } else {
+      add('Input', input?.query_count != null ? `${input.query_count} recorded queries` : 'Unavailable');
+      add('Output', output?.retrieved_count != null ? `${output.retrieved_count} knowledge IDs retrieved` : output?.selected_count != null ? `${output.selected_count} knowledge IDs selected` : 'Unavailable');
+    }
+    for (const attempt of (e.usage || []).filter(usage => usage.span_id === item.id)) {
+      add('Model attempt', [attempt.purpose || 'Purpose unavailable', attempt.model || 'Model unavailable', attempt.status || 'Status unavailable'].join(' · '));
+      add('Tokens', `Input ${attempt.input_tokens == null ? '—' : Number(attempt.input_tokens).toLocaleString('en-US')} · Output ${attempt.output_tokens == null ? '—' : Number(attempt.output_tokens).toLocaleString('en-US')} · Cached ${attempt.cached_tokens == null ? '—' : Number(attempt.cached_tokens).toLocaleString('en-US')}`);
+      add('Attempt duration and estimated cost', `${readableDuration(attempt.duration_ms)} · ${decimalCurrency(attempt.estimated_cost)}`);
+    }
+    for (const event of item.events || []) {
+      const eventStart = body.childNodes.length;
+      const data = event.data || {};
+      const labels = {retrieved_ids:'Retrieved knowledge IDs', selected_ids:'Selected knowledge IDs', reused_ids:'Reused knowledge IDs', relations:'Recorded relationship types', recorded_path_count:'Recorded paths', verdict:'Verdict', decision:'Decision', action:'Action', status:'Status', attempt:'Iteration or attempt', source:'Correction source', candidate_id:'Candidate', result_id:'Result', queries:'Recorded retrieval queries', input_fields:'Recorded input fields', input_knowledge_ids:'Knowledge IDs supplied to model', requirement_count:'Requirement count', public_sql:'Public SQL', invocation_id:'Invocation'};
+      const heading = doc.createElement('strong'); heading.textContent = (event.kind || 'Recorded event').replaceAll('_', ' '); body.append(heading);
+      let shown = false;
+      for (const [key, label] of Object.entries(labels)) {
+        const v = data[key];
+        if (v != null && (!Array.isArray(v) || v.length)) { add(label, Array.isArray(v) ? v.join(', ') : String(v)); shown = true; }
+      }
+      for (const [idsKey, itemsKey, label] of [['retrieved_ids', 'items', 'Retrieved knowledge'], ['selected_ids', 'selected_items', 'Selected knowledge']]) {
+        const items = Array.isArray(data[itemsKey]) ? data[itemsKey] : [];
+        const ids = [...new Set([...(Array.isArray(data[idsKey]) ? data[idsKey] : []), ...items.map(value => value.id).filter(Boolean)])];
+        for (const id of ids) {
+          const knowledge = items.find(value => value.id === id) || {};
+          const heading = doc.createElement('p'); heading.textContent = `${label}: ${id} · ${knowledge.title || 'Title unavailable'}`; body.append(heading);
+          add('Statement', knowledge.statement ?? 'Unavailable');
+          add('Source', knowledge.source ? `${knowledge.source}${knowledge.source_version ? ' · ' + knowledge.source_version : ''}` : 'Unavailable');
+          add('Rank', knowledge.rank == null ? 'Unavailable' : String(knowledge.rank));
+          add('Relevance score', knowledge.score == null ? 'Unavailable' : Number(knowledge.score).toLocaleString('en-US', {maximumSignificantDigits: 6}));
+          add('Selection', idsKey === 'selected_ids' ? 'Selected' : selectedKnowledge.has(id) ? 'Selected' : 'Not recorded as selected');
+          shown = true;
+        }
+      }
+      for (const edge of Array.isArray(data.knowledge_edges) ? data.knowledge_edges : []) {
+        add('Knowledge relationship', `${edge.source_id} ${edge.relation} ${edge.target_id}`); shown = true;
+      }
+      if (data.requirement_status_counts && typeof data.requirement_status_counts === 'object') {
+        for (const [status, count] of Object.entries(data.requirement_status_counts)) add(`Requirements ${status}`, String(count));
+        shown = true;
+      }
+      if (!shown) add('Details', 'Unavailable');
+      const eventNode = doc.createElement('div'); eventNode.className = 'event-record';
+      while (body.childNodes.length > eventStart) eventNode.append(body.childNodes[eventStart]);
+      body.append(eventNode);
+    }
+    detail.append(body); step.append(detail);
+    nodes.set(item.id, step);
+  }
+  for (const item of entries) timeline.append(nodes.get(item.id));
+  sections[3].querySelector('.subtle').textContent = `Selected ${ val(e.selected_candidate_id) } · Delivered ${ val(e.delivered_result_id) }`;
+  for (const c of e.candidates || []) {
+    const candidate = doc.createElement('div');
+    candidate.className = 'candidate';
+    const block = doc.createElement('div'), label = doc.createElement('div');
+    label.className = 'cand-label';
+    label.textContent = `Candidate ${ val(c.candidate_id) }${ c.is_selected ? ' \xB7 selected' : '' }${ c.is_delivered ? ' \xB7 delivered' : '' }`;
+    const sql = doc.createElement('div');
+    sql.className = 'sqlbox';
+    const code = doc.createElement('code');
+    code.textContent = c.sql || 'Unavailable';
+    sql.append(code);
+    block.append(label, sql);
+    candidate.append(block);
+    sections[3].append(candidate);
+  }
+  const tbody = sections[4].querySelector('tbody');
+  if (!(e.usage || []).length) {
+    const row = doc.createElement('tr'), cell = doc.createElement('td');
+    cell.colSpan = 7; cell.textContent = 'Model usage attempts are unavailable for this run.';
+    row.append(cell); tbody.append(row);
+  }
+  for (const item of e.usage || []) {
+    const tr = doc.createElement('tr');
+    const values = [
+        item.kind || (e.spans || []).find(span => span.span_id === item.span_id)?.attributes?.kind,
+        item.model,
+        item.status,
+        item.input_tokens == null ? null : Number(item.input_tokens).toLocaleString('en-US'),
+        item.output_tokens == null ? null : Number(item.output_tokens).toLocaleString('en-US'),
+        readableDuration(item.duration_ms),
+        (() => { const c = (u.attempts || []).find(a => a.invocation_id === item.invocation_id)?.cost;
+          return c?.known_subtotal_usd == null ? (item.estimated_cost == null ? null : decimalCurrency(item.estimated_cost)) : `${decimalCurrency(c.known_subtotal_usd)} · ${c.completeness}`; })()
+      ];
+    values.forEach((v, index) => {
+      const td = doc.createElement('td');
+      td.textContent = v == null ? '—' : val(v);
+      if (index >= 3) td.className = 'right';
+      tr.append(td);
+    });
+    tbody.append(tr);
+  }
+  frame.onload = () => {
+    const frameDoc = frame.contentDocument;
+    const navigate = frameDoc?.querySelector('.outcome-summary button[data-target-span]');
+    if (navigate) navigate.addEventListener('click', () => {
+      const timeline = frameDoc.querySelector('.bounded-timeline');
+      const step = [...timeline.querySelectorAll('.step')].find(node => node.dataset.spanId === navigate.dataset.targetSpan);
+      if (!step) return;
+      const details = step.querySelector('details'); if (details) details.open = true;
+      timeline.querySelectorAll('.outcome-highlight').forEach(node => node.classList.remove('outcome-highlight'));
+      const event = navigate.dataset.eventIndex != null ? step.querySelectorAll('.event-record')[Number(navigate.dataset.eventIndex)] : null;
+      (event || step).classList.add('outcome-highlight');
+      timeline.scrollTop += (event || step).getBoundingClientRect().top - timeline.getBoundingClientRect().top - 12;
+    });
+    const resize = () => {
+      if (frame.contentDocument?.body)
+        frame.style.height = Math.ceil(frame.contentDocument.body.getBoundingClientRect().height) + 'px';
+    };
+    resize();
+    if (window.ResizeObserver)
+      new ResizeObserver(resize).observe(frame.contentDocument.body);
+  };
+  frame.srcdoc = '<!doctype html>' + doc.documentElement.outerHTML;
+}
