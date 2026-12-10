@@ -9,3 +9,5 @@ def test_allowlist_reports_missing_and_extra_ips():
     assert len(missing) == len(extra) == 1
     with pytest.raises(ValueError):
         coverage(["192.0.2.1"], [("192.0.2.1", "192.0.2.20")])
+    with pytest.raises(ValueError):
+        coverage([], [])

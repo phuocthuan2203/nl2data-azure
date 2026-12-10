@@ -9,6 +9,8 @@ from pathlib import Path
 
 def coverage(outbound, rules):
     expected = {int(ipaddress.IPv4Address(value)) for value in outbound}
+    if not expected:
+        raise ValueError("Outbound IP set is empty")
     covered = set()
     for start, end in rules:
         lo, hi = int(ipaddress.IPv4Address(start)), int(ipaddress.IPv4Address(end))
