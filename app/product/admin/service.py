@@ -160,15 +160,18 @@ class AdminService:
             await self._actor(session, principal)
             shared = await session.get(Settings, 1)
             config = await session.get(AdminSettings, 1)
+            consumed = await session.scalar(select(func.count()).select_from(Admission))
             return {"admission_enabled": shared.admission_enabled if shared else False,
                     "initial_credits": config.initial_credits if config else 30,
                     "enabled_engines": config.enabled_engines if config else [],
+                    "admission_limit": config.admission_limit if config else 300,
+                    "admission_consumed": consumed,
                     "supported_engines": sorted(self.supported_engines),
                     "effective_runtime_verified": self.effective_runtime_verified,
                     "configuration_source": "persisted" if config else "defaults"}
 
     async def change_settings(self, principal, *, admission_enabled=None, initial_credits=None,
-                              enabled_engines=None):
+                              enabled_engines=None, admission_limit=None):
         if initial_credits is not None and not 0 <= initial_credits <= 2147483647:
             raise HTTPException(422, "Invalid initial credits")
         if enabled_engines is not None and (len(set(enabled_engines)) != len(enabled_engines)
@@ -179,18 +182,24 @@ class AdminService:
             await self._actor(session, principal, lock=True)
             config = await session.get(AdminSettings, 1)
             if config is None:
-                config = AdminSettings(id=1, initial_credits=30, enabled_engines=[])
+                config = AdminSettings(id=1, initial_credits=30, enabled_engines=[], admission_limit=300)
                 session.add(config)
+            if admission_limit is not None and (admission_limit < config.admission_limit or admission_limit > 2147483647):
+                raise HTTPException(422, "Admission limit may only increase")
             before = {"admission_enabled": shared.admission_enabled,
-                      "initial_credits": config.initial_credits, "enabled_engines": config.enabled_engines}
+                      "initial_credits": config.initial_credits, "enabled_engines": config.enabled_engines,
+                      "admission_limit": config.admission_limit}
             if admission_enabled is not None:
                 shared.admission_enabled = admission_enabled
             if initial_credits is not None:
                 config.initial_credits = initial_credits
             if enabled_engines is not None:
                 config.enabled_engines = sorted(enabled_engines)
+            if admission_limit is not None:
+                config.admission_limit = admission_limit
             after = {"admission_enabled": shared.admission_enabled,
-                     "initial_credits": config.initial_credits, "enabled_engines": config.enabled_engines}
+                     "initial_credits": config.initial_credits, "enabled_engines": config.enabled_engines,
+                     "admission_limit": config.admission_limit}
             if before != after:
                 _audit(session, principal, "admin.settings.update", details={"before": before, "after": after})
             return after

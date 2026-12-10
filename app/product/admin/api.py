@@ -31,6 +31,7 @@ class SettingsChange(Input):
     admission_enabled: bool | None = Field(default=None, strict=True)
     initial_credits: int | None = Field(default=None, ge=0, strict=True)
     enabled_engines: list[str] | None = None
+    admission_limit: int | None = Field(default=None, ge=300, le=2147483647, strict=True)
 
 
 class PriceInput(Input):

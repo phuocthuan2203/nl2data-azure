@@ -104,8 +104,13 @@ def create_app(*, product_ui_router=None):
     managed_client_id = os.environ.get("AZURE_CLIENT_ID")
     if runtime_mode == "product" and not managed_client_id:
         raise ValueError("Product requires a managed identity client ID")
+    financial_client_id = os.environ.get("NL2DATA_FINANCIAL_AZURE_CLIENT_ID")
+    if runtime_mode == "product" and not financial_client_id:
+        raise ValueError("Product requires a separate Financial managed identity client ID")
     credential = (ManagedIdentityCredential(client_id=managed_client_id)
                   if runtime_mode == "product" else AzureCliCredential())
+    financial_credential = (ManagedIdentityCredential(client_id=financial_client_id)
+                            if runtime_mode == "product" else None)
     client = azure_client(os.environ["AZURE_OPENAI_ENDPOINT"], credential)
     sync_credential = (SyncManagedIdentityCredential(client_id=managed_client_id)
                        if runtime_mode == "product" else
@@ -138,7 +143,10 @@ def create_app(*, product_ui_router=None):
 
     schema = Path("data/financial/schema/schema.sql").read_text(encoding="utf-8")
     executor_config = ExecutorConfig(target="financial", conninfo=os.environ["NL2DATA_FINANCIAL_CONNINFO"])
-    executor = PostgresSqlExecutor(executor_config, credential=credential if runtime_mode == "product" else None)
+    executor = PostgresSqlExecutor(executor_config, credential=financial_credential)
+    if runtime_mode == "product":
+        from app.product.financial_guard import PublicFinancialExecutor
+        executor = PublicFinancialExecutor(executor)
     baseline = BaselineEngine(store=store, model_factory=models, retriever_factory=retrieval,
                               executor=executor, schema_by_target={"financial": schema})
     engines = {"baseline": baseline}
@@ -209,6 +217,8 @@ def create_app(*, product_ui_router=None):
             await db.dispose()
             await client.close()
             await credential.close()
+            if financial_credential:
+                await financial_credential.close()
             if sync_credential:
                 sync_credential.close()
             if graph_client and callable(getattr(graph_client, "close", None)):

@@ -5,7 +5,7 @@ import json
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.application.measurement import transition
 from app.application.run_manager import QueueFull, RunManager
@@ -71,6 +71,9 @@ class ProductAdmission:
                 raise AdmissionClosed()
             config = await session.get(AdminSettings, 1)
             if config is None or request.engine not in config.enabled_engines:
+                raise AdmissionClosed()
+            consumed = await session.scalar(select(func.count()).select_from(Admission))
+            if consumed >= config.admission_limit:
                 raise AdmissionClosed()
             if user.credits < 1:
                 raise InsufficientCredits()

@@ -5,6 +5,7 @@ identity:
   type: UserAssigned
   userAssignedIdentities:
     REPLACE_MANAGED_IDENTITY_RESOURCE_ID: {}
+    REPLACE_FINANCIAL_IDENTITY_RESOURCE_ID: {}
 properties:
   managedEnvironmentId: REPLACE_CONTAINER_APPS_ENVIRONMENT_RESOURCE_ID
   configuration:
@@ -64,6 +65,8 @@ properties:
             secretRef: gremlin-key
           - name: AZURE_CLIENT_ID
             value: REPLACE_MANAGED_IDENTITY_CLIENT_ID
+          - name: NL2DATA_FINANCIAL_AZURE_CLIENT_ID
+            value: REPLACE_FINANCIAL_IDENTITY_CLIENT_ID
           - name: AZURE_OPENAI_ENDPOINT
             value: REPLACE_AZURE_OPENAI_ENDPOINT
           - name: AZURE_SEARCH_ENDPOINT

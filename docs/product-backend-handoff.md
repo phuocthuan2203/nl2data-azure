@@ -178,3 +178,10 @@ Rollback dự kiến: giữ app nội bộ hoặc ngừng revision mới; chỉ 
 - `azure-experiment-env` trả `environmentMode=Express`. Lệnh tạo `nl2data-product` bằng Key Vault reference bị Azure từ chối `ExpressKeyVaultSecretsNotSupported`; kiểm tra sau đó không thấy Container App được tạo.
 - Theo tài liệu Microsoft, Express không hỗ trợ Easy Auth, Key Vault references hoặc custom domain với TLS. Cần environment Container Apps workload profiles Consumption phù hợp để đáp ứng contract; đã hỏi owner về `nl2data-product-env`, chưa tạo khi chưa được phê duyệt. Không bật ingress hoặc bỏ qua xác thực.
 - Product settings hiện chưa có row; truy vấn chỉ đọc xác nhận không có row bật admission. Image ACR giữ nguyên digest đã xác minh. DNS chính xác chỉ lấy từ Azure sau khi có app và hostname.
+
+### D04–D08: trạng thái tích hợp 10/12/2026
+
+- `nl2data-product-standard-env` là environment `WorkloadProfiles` mới; app `nl2data-product` đã tạo với một replica, Easy Auth Google cấu hình, ingress HTTPS. Identity boundary vẫn fail-closed; admission chưa bật. `nl2data-product-env` Express tạo nhầm đã yêu cầu xóa.
+- Migration `0060_admission_limit` đã chạy sau backup product `/tmp/nl2data-product-before-0060-20261210.dump`; file tạm chưa restore thử hoặc lưu bền vững. Giới hạn lifetime 300 tính trong transaction khóa settings; admin chỉ có thể tăng. Initialization để admission đóng.
+- T1 `5a91d60` có identity Financial riêng; T2 `0e68992` xác minh graph tương đương contract retrieval. Tích hợp identity và graph verifier nhưng chưa xác minh runtime Azure.
+- Owner quy định aggregate cố định, tối thiểu 20 cá nhân, kiểm tra suy luận chéo. Chưa có tập aggregate được xây dựng và review; product SQL boundary từ chối toàn bộ SQL, không bật admission đến khi chính sách được thực thi đầy đủ.

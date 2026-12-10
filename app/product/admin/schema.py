@@ -14,6 +14,7 @@ class AdminSettings(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     initial_credits: Mapped[int] = mapped_column(Integer, nullable=False)
     enabled_engines: Mapped[list] = mapped_column(JSONB, nullable=False)
+    admission_limit: Mapped[int] = mapped_column(Integer, nullable=False, server_default="300")
     __table_args__ = (CheckConstraint("id = 1"), CheckConstraint("initial_credits >= 0"))
 
 

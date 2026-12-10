@@ -77,6 +77,7 @@ def test_production_never_uses_development_identity(monkeypatch):
     monkeypatch.setenv('NL2DATA_PRODUCT_ORIGIN', 'https://product.example')
     monkeypatch.setenv('NL2DATA_PRODUCT_DEV_DATABASE_URL', 'unused')
     monkeypatch.setenv('AZURE_CLIENT_ID', '00000000-0000-0000-0000-000000000001')
+    monkeypatch.setenv('NL2DATA_FINANCIAL_AZURE_CLIENT_ID', '00000000-0000-0000-0000-000000000002')
     monkeypatch.setenv('NL2DATA_APP_DATABASE_URL', 'postgresql+psycopg://fixture@127.0.0.1/fixture?sslmode=verify-full')
     monkeypatch.setenv('NL2DATA_FINANCIAL_CONNINFO', 'host=localhost user=fixture dbname=financial sslmode=verify-full')
     monkeypatch.setenv('AZURE_OPENAI_ENDPOINT', 'https://fixture.invalid')

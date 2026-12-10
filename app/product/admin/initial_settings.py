@@ -20,10 +20,10 @@ async def initialize_settings(engine, actor_id: UUID) -> bool:
         if await session.get(AdminSettings, 1) is not None:
             return False
         session.add(AdminSettings(id=1, initial_credits=30, enabled_engines=['baseline', 'proposed']))
-        shared.admission_enabled = True
+        shared.admission_enabled = False
         _audit(session, actor, 'admin.settings.initialize', details={
             'initial_credits': 30, 'enabled_engines': ['baseline', 'proposed'],
-            'admission_enabled': True})
+            'admission_enabled': False})
     return True
 
 
