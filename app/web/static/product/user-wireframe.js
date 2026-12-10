@@ -28,6 +28,7 @@ function updateApproval() {
     $('trace').hidden = true;
     $('trace-toggle').setAttribute('aria-expanded', 'false');
     $('evidence-frame').srcdoc = '';
+    if (selected) $('result-content').replaceChildren(el('p', 'Approval required to view this session.'));
   }
   if (pending) approvalTimer = setTimeout(() => refresh().catch(showError), 15000);
 }

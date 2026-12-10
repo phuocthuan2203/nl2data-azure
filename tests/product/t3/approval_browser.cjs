@@ -20,6 +20,8 @@ const assert = require('node:assert/strict');
   await check("document.querySelector('#approval-notice').hidden && !document.querySelector('#question-form [type=submit]').disabled", 'approval refresh while session remains open');
   await check("!document.querySelector('#trace-toggle').disabled", 'approval restores trace access');
   await evaluate("fetch('/test/state?status=PENDING')");
+  await evaluate("document.querySelector('#result-content').textContent='previous answer'; document.dispatchEvent(new Event('visibilitychange'))");
+  await check("document.querySelector('#trace-toggle').disabled && !document.querySelector('#result-content').textContent.includes('previous answer')", 'revocation clears visible answer');
   await evaluate("fetch('/test/state?role=ADMIN')");
   await call('Page.navigate', {url:'http://127.0.0.1:19322/product/admin'});
   await check("document.querySelector('[data-view=users]') && typeof loadUsers === 'function'", 'admin workspace');
