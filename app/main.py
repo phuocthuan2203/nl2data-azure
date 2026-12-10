@@ -223,15 +223,11 @@ def create_app(*, product_ui_router=None):
             return {"status": "ready"}
 
 
-        from app.product.auth import BOOTSTRAP_EMAIL
         from app.product.ui.routes import router as default_product_ui
         from app.product.composition import configure_product
-        allowed_emails = frozenset([BOOTSTRAP_EMAIL, *(email.strip().casefold() for email in
-            os.environ.get("NL2DATA_ALLOWED_GOOGLE_EMAILS", "").split(",") if email.strip())])
 
         configure_product(app, manager, db, browser_origin=product_origin,
-                          easy_auth_boundary_verified=True, ui_router=product_ui_router or default_product_ui,
-                          allowed_new_emails=allowed_emails)
+                          easy_auth_boundary_verified=True, ui_router=product_ui_router or default_product_ui)
     else:
         app.include_router(api_router(manager, local_owner))
         app.include_router(web_router(manager, local_owner, engines=list(engines),

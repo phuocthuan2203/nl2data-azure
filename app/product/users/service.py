@@ -19,6 +19,9 @@ class UserService:
         self.sessions = async_sessionmaker(engine, expire_on_commit=False)
 
     async def resolve(self, identity: VerifiedIdentity, display_name: str | None = None) -> Principal:
+        if not identity.email_verified or not identity.email:
+            from fastapi import HTTPException
+            raise HTTPException(401, "Verified Google identity required")
         async with self.sessions.begin() as session:
             await session.execute(insert(Settings).values(id=1, admission_enabled=False,
                                   bootstrap_user_id=None).on_conflict_do_nothing())

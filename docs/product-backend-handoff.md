@@ -163,3 +163,10 @@ Rollback dự kiến: giữ app nội bộ hoặc ngừng revision mới; chỉ 
 - Kiểm tra metadata bằng Entra admin: Financial chưa có bảng business; managed identity kế thừa `nl2data_readonly`, xung đột với Financial executor. Role này không có SELECT trên 12 bảng product và không có dependency trong `pg_shdepend` được quan sát; chưa chứng minh không có consumer khác. Đang chờ owner phê duyệt thu hồi membership cụ thể; không sửa executor.
 - Key Vault chưa có secret Gremlin. Chưa xác minh graph readback hoặc Search bằng managed identity. Không nhập Financial cho đến khi có phê duyệt dữ liệu và quyền sử dụng.
 - `initial_settings` bật admission; không chạy trước khi Financial, quyền và dependency sẵn sàng. Easy Auth claim mapping và ranh giới ingress vẫn cần xác minh live; chưa triển khai app.
+
+### Triển khai học thuật 10/12/2026
+
+- Owner duyệt import Financial và đăng ký Google công khai, nhưng chưa cho phép tiết lộ bản ghi cá nhân hoặc không có quyền. Snapshot đã import vào database `financial` sau backup `/tmp/nl2data-financial-preimport-20261210.dump`; kiểm tra 8 bảng, 1.079.680 dòng, hash từng bảng và catalog thành công. Backup tạm đã kiểm tra archive, chưa restore thử hoặc lưu bền vững.
+- Đã cấp SELECT cho managed identity trên đúng tám bảng; metadata báo không có quyền ghi. Membership `nl2data_readonly` chưa thu hồi vì chưa chứng minh mọi consumer không bị ảnh hưởng; executor tiếp tục từ chối membership.
+- Key Vault chứa `nl2data-gremlin-readonly-key` (Cosmos account-wide read-only key); secret-scoped role assignment `92dcb23f-210c-4c6f-8108-37c39ece6da8`. Readback graph có 143 vertex, 415 edge nhưng nội dung một số KnowledgeUnit lệch projection; không sửa graph dùng chung.
+- Admission phải đóng tới khi xác nhận quyền dữ liệu, chặn lộ bản ghi, giới hạn chi phí cho đăng ký công khai, runtime identity và graph đúng projection. Chưa cấu hình Easy Auth, domain hoặc production pricing; không chạy `initial_settings` vì script bật admission.

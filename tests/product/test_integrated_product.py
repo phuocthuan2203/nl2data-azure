@@ -34,6 +34,11 @@ def test_product_composition_and_transactions():
         db = create_async_engine(URL)
         store = Store(db)
         users = UserService(db)
+        with pytest.raises(HTTPException) as denied:
+            await users.resolve(VerifiedIdentity("google", str(uuid4()), "unverified@example.test", False))
+        assert denied.value.status_code == 401
+        public_user = await users.resolve(VerifiedIdentity("google", str(uuid4()), "public@example.test", True))
+        assert (await users.me(public_user))["credits"] == 30
         subject = str(uuid4())
         identity = VerifiedIdentity("google", subject, "user@example.test", True)
         principals = await asyncio.gather(*(users.resolve(identity) for _ in range(8)))
