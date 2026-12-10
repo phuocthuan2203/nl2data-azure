@@ -29,6 +29,7 @@ artifacts/
 *.sql
 !/data/financial/schema/schema.sql
 !/tools/financial/public/*.sql
+!/tools/financial/parity/*.sql
 *.sql.gz
 *.backup
 *.sqlite

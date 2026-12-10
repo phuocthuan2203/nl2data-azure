@@ -57,7 +57,6 @@ class ExecutorConfig:
     target: str
     conninfo: str
     database: str = 'financial'
-    public_financial_only: bool = False
     max_rows: int = 100_000
     max_bytes: int = 32_000_000
     max_timeout_seconds: float = 30
@@ -114,21 +113,6 @@ class PostgresSqlExecutor:
                         db, superuser, createdb, createrole, replication, readonly, member, can_create, can_write = await check.fetchone()
                         if db != self.config.database or any((superuser, createdb, createrole, replication, member, can_create, can_write)) or readonly != 'on':
                             return _failure(ExecutionStatus.SAFETY_REJECTED, 'unsafe_connection', 'Database or runtime role is not permitted', 'connect')
-                    if self.config.public_financial_only:
-                        async with conn.cursor() as check:
-                            await check.execute('''SELECT EXISTS (
-                                SELECT 1 FROM pg_catalog.pg_class c
-                                JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-                                WHERE n.nspname NOT IN ('public_financial', 'pg_catalog', 'information_schema')
-                                  AND n.nspname NOT LIKE 'pg_toast%'
-                                  AND n.nspname NOT LIKE 'pg_temp_%'
-                                  AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
-                                  AND (pg_catalog.has_table_privilege(current_user, c.oid, 'SELECT')
-                                       OR pg_catalog.has_any_column_privilege(current_user, c.oid, 'SELECT'))
-                            )''')
-                            if (await check.fetchone())[0]:
-                                return _failure(ExecutionStatus.SAFETY_REJECTED, 'unsafe_connection',
-                                                'Database or runtime role is not permitted', 'connect')
                     async with conn.cursor(name='financial_query') as cursor:
                         await cursor.execute(request.sql)
                         columns = tuple(Column(name=c.name, database_type=(conn.adapters.types.get(c.type_code).name if conn.adapters.types.get(c.type_code) else f'oid:{c.type_code}')) for c in cursor.description)

@@ -1,5 +1,7 @@
 # D06: bề mặt Financial công khai
 
+**Đã thay thế:** owner quyết định khôi phục parity Research–Production; xem bàn giao parity mới trước khi triển khai.
+
 Bản phát hành gồm bốn ô toàn snapshot, mỗi ô có một số đếm: `public_financial.accounts.account_count`, `customers.customer_count`, `transactions.transaction_count`, `loans.loan_count`. Ví dụ: `SELECT * FROM public_financial.accounts`. Chỉ cho phép `SELECT *` hoặc tên cột tương ứng từ đúng một asset có tên schema đầy đủ. Không có filter, phép tính, alias, join, subquery, breakdown, tổng phụ hoặc tổ hợp nhóm. Đây là bề mặt cố định cho câu hỏi học thuật tổng quát; câu hỏi ngoài phạm vi phải được từ chối. Hai engine nhận cùng schema và định nghĩa tại `tools/financial/public/schema.sql`.
 
 Account, transaction và loan được đếm riêng theo định danh bản ghi, chỉ khi account liên kết qua `disp` tới ít nhất một client; client liên kết được đếm distinct để kiểm ngưỡng. Customer là mọi client distinct. Mỗi ô chỉ xuất hiện nếu có ít nhất 20 client distinct đóng góp. Không phát hành số người đóng góp. Các giá trị là số bản ghi, không phải số người hay giá trị tiền. Không phát hành các ô thành phần hoặc tổng phụ, nhằm tránh disclosure qua phép trừ trong cùng bản phát hành. Ngưỡng 20 là tạm thời và không chứng minh anonymity; dữ liệu ngoài hệ thống vẫn có thể bổ sung thông tin. Quyền xuất bản dataset chưa được xác lập bởi các kiểm soát này.
