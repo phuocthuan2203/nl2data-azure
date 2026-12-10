@@ -20,6 +20,14 @@ migrations/**/__pycache__/
 !data/financial/
 !data/financial/schema/
 !data/financial/schema/schema.sql
+!data/financial/schema/physical-schema.json
+!data/financial/knowledge/
+!data/financial/knowledge/canonical/
+!data/financial/knowledge/canonical/i1-financial-v1/
+!data/financial/knowledge/canonical/i1-financial-v1/manifest.json
+!data/financial/knowledge/canonical/i1-financial-v1/knowledge.jsonl
+!data/financial/knowledge/canonical/i1-financial-v1/dispositions.jsonl
+!data/financial/knowledge/canonical/i1-financial-v1/exclusions.jsonl
 app/web/static/product/product.js
 !tools/
 !tools/financial/
