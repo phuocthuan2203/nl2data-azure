@@ -22,6 +22,8 @@ def sessions_for(principal):
     class Session:
         async def get(self, model, key):
             return SimpleNamespace(id=principal.user_id, role=principal.role, status=principal.status)
+        async def scalar(self, statement):
+            return True
     @asynccontextmanager
     async def sessions():
         yield Session()

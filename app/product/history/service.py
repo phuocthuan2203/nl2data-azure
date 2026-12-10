@@ -13,7 +13,7 @@ async def history(sessions, principal, limit: int = 20, offset: int = 0):
     async with sessions() as session:
         rows = (await session.scalars(
             select(Run).join(Admission, Admission.run_id == Run.run_id)
-            .where(Admission.user_id == principal.user_id, Run.owner_id == principal.owner_id)
+            .where(Admission.user_id == principal.user_id, Admission.deleted_at.is_(None), Run.owner_id == principal.owner_id)
             .order_by(Run.created_at.desc(), Run.run_id.desc()).limit(limit + 1).offset(offset)
         )).all()
         return {"items": [{"run_id": row.run_id, "question": row.context["original_question"],

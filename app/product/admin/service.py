@@ -350,7 +350,9 @@ class AdminService:
                 await self._actor(session, principal)
             query = self._run_query().where(Run.run_id == run_id)
             if owner_only:
-                query = query.where(Run.owner_id == principal.owner_id)
+                query = query.where(Run.owner_id == principal.owner_id,
+                    select(Admission.run_id).where(Admission.run_id == Run.run_id,
+                        Admission.user_id == principal.user_id, Admission.deleted_at.is_(None)).exists())
             row = await session.scalar(query)
             if row is None:
                 raise HTTPException(404, "Run not found")

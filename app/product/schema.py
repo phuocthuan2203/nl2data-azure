@@ -37,6 +37,7 @@ class Admission(Base):
     key: Mapped[str] = mapped_column(String(128), primary_key=True)
     request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     run_id: Mapped[UUID] = mapped_column(ForeignKey("runs.run_id"), nullable=False, unique=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Settings(Base):

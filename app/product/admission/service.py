@@ -74,6 +74,8 @@ class ProductAdmission:
                 raise HTTPException(403, "Approval required")
             previous = await session.get(Admission, (principal.user_id, key))
             if previous:
+                if previous.deleted_at is not None:
+                    raise IdempotencyConflict()
                 if previous.request_hash != digest:
                     raise IdempotencyConflict()
                 row = await session.scalar(select(Run).where(Run.run_id == previous.run_id,

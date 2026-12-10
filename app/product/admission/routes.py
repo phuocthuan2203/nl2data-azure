@@ -1,5 +1,6 @@
 """Product HTTP adapter; the caller supplies a trusted principal dependency."""
 
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
@@ -16,7 +17,7 @@ from app.product.evidence.presentation import answer_message
 from app.product.evidence.outcome import outcome_category
 from app.product.evidence.service import execution_evidence
 from app.product.history.service import history
-from app.product.schema import User
+from app.product.schema import Admission, User
 
 
 def product_runs_router(admission, manager, principal_dependency):
@@ -28,6 +29,36 @@ def product_runs_router(admission, manager, principal_dependency):
             if user is None:
                 raise HTTPException(403, "Account unavailable")
             return require_active(Principal(user.id, Role(user.role), AccountStatus(user.status)))
+
+    async def visible(principal, run_id):
+        async with manager.store.sessions() as session:
+            found = await session.scalar(select(Run.run_id).join(Admission, Admission.run_id == Run.run_id)
+                .where(Run.run_id == run_id, Run.owner_id == principal.owner_id,
+                       Admission.user_id == principal.user_id, Admission.deleted_at.is_(None)))
+            if found is None:
+                raise HTTPException(404, "Run not found")
+
+    @router.delete('/{run_id}', status_code=204)
+    async def delete_run(run_id: UUID, principal=Depends(principal_dependency)):
+        async with manager.store.sessions.begin() as session:
+            user = await session.scalar(select(User).where(User.id == principal.user_id).with_for_update())
+            if user is None:
+                raise HTTPException(403, "Account unavailable")
+            require_active(Principal(user.id, Role(user.role), AccountStatus(user.status)))
+            row = await session.scalar(select(Run).where(Run.run_id == run_id,
+                Run.owner_id == principal.owner_id).with_for_update())
+            if row is None:
+                raise HTTPException(404, "Run not found")
+            record = await session.scalar(select(Admission).where(Admission.run_id == run_id,
+                Admission.user_id == principal.user_id).with_for_update())
+            if record is None:
+                raise HTTPException(404, "Run not found")
+            if record.deleted_at is not None:
+                return Response(status_code=204)
+            if row.status not in ('COMPLETED', 'FAILED'):
+                raise HTTPException(409, "Run is not terminal")
+            record.deleted_at = datetime.now(UTC)
+        return Response(status_code=204)
 
     async def invoke(operation):
         try:
@@ -79,12 +110,14 @@ def product_runs_router(admission, manager, principal_dependency):
     @router.get("/{run_id}")
     async def poll(run_id: UUID, principal=Depends(principal_dependency)):
         principal = await current(principal)
+        await visible(principal, run_id)
         view = await invoke(manager.poll(principal.owner_id, run_id))
         return await present_view(view, principal)
 
     @router.post("/{run_id}/clarifications", status_code=202)
     async def resume(run_id: UUID, body: ResumeRequest, principal=Depends(principal_dependency)):
         principal = await current(principal)
+        await visible(principal, run_id)
         if not body.reply.strip():
             raise HTTPException(422, "Reply must not be blank")
         await invoke(manager.poll(principal.owner_id, run_id))
@@ -93,12 +126,14 @@ def product_runs_router(admission, manager, principal_dependency):
     @router.post("/{run_id}/abandon")
     async def abandon(run_id: UUID, principal=Depends(principal_dependency)):
         principal = await current(principal)
+        await visible(principal, run_id)
         await invoke(manager.poll(principal.owner_id, run_id))
         return await invoke(manager.abandon(principal.owner_id, run_id))
 
     @router.get("/{run_id}/result")
     async def result(run_id: UUID, principal=Depends(principal_dependency)):
         principal = await current(principal)
+        await visible(principal, run_id)
         await invoke(manager.poll(principal.owner_id, run_id))
         require_approved(principal)
         return await invoke(manager.result(principal.owner_id, run_id))
@@ -106,6 +141,7 @@ def product_runs_router(admission, manager, principal_dependency):
     @router.get("/{run_id}/evidence")
     async def evidence(run_id: UUID, principal=Depends(principal_dependency)):
         principal = await current(principal)
+        await visible(principal, run_id)
         if principal.status == AccountStatus.PENDING:
             async with manager.store.sessions() as session:
                 owned = await session.scalar(select(Run.run_id).where(
