@@ -28,7 +28,8 @@ class Handler(BaseHTTPRequestHandler):
                     for name in ("Baseline", "Proposed")
                 ]}
             elif path in {"/api/runs/Baseline/evidence", "/api/runs/Proposed/evidence"}:
-                payload = {"spans": [], "usage": [{"model": "test-model", "status": "success",
+                payload = {"timeline": [
+                    {"id": str(i), "parent_id": "0" if i == 1 else None, "component": "Graph retrieval" if i == 1 else "Proposed workflow", "responsibility": "Recorded responsibility", "status": "success", "duration_ms": 1200, "events": [{"kind": "graph_retrieval", "data": {"selected_ids": ["K012"], "relations": ["DEPENDS_ON"], "recorded_path_count": 1}}]} for i in range(18 if "Proposed" in path else 2)], "spans": [], "usage": [{"model": "test-model", "status": "success",
                            "input_tokens": 10, "output_tokens": None, "duration_ms": 1200,
                            "invocation_id": "example"}], "candidates": []}
             elif path in {"/api/runs/Baseline/usage", "/api/runs/Proposed/usage"}:

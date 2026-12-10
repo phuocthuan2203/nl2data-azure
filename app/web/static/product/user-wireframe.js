@@ -199,7 +199,9 @@ async function openRun(id, question, engine) {
         notice.append(el('strong', r.status === 'FAILED' ? 'We could not complete this question' : 'This request cannot be completed'), el('p', r.error?.message || r.response?.message || r.outcome_reason || 'Unavailable'));
         content.append(notice);
       } else if (r.terminal_action === 'ANSWER') {
-        content.append(sectionTitle('Answer'), el('p', r.response?.message || 'Unavailable'));
+        const answer = r.response?.message || '';
+        const safeAnswer = /^\s*[\[{]/.test(answer) || /\"(?:columns|rows)\"\s*:/.test(answer) ? '' : answer;
+        content.append(sectionTitle('Answer'), el('p', safeAnswer || 'Answer unavailable. See the result table for details.'));
         if (r.response?.delivered_result_id) {
           const result = (await api(`/api/runs/${ id }/result`)).result;
           const head = sectionTitle('Results');
@@ -245,7 +247,7 @@ async function trace() {
     u.usage.embedding_attempted_items == null ? null : `${u.usage.embedding_attempted_items} / ${val(u.usage.embedding_successful_items)}`
   ].forEach((v, i) => tiles[i].textContent = val(v));
   sections[0].querySelector('.subtle').textContent = `${ val(u.usage.chat_invocations) } chat invocations · ${ val(u.usage.chat_attempts) } attempts`;
-  sections[0].querySelector('.cost-total b').textContent = u.cost.known_subtotal_usd == null ? 'Unavailable' : `${ decimalCurrency(u.cost.known_subtotal_usd) } ${ u.cost.currency } · ${ u.cost.completeness }${ u.cost.completeness === 'partial' ? ' subtotal' : '' }`;
+  sections[0].querySelector('.cost-total b').textContent = u.cost.known_subtotal_usd == null ? 'Unavailable' : `${ money(u.cost.known_subtotal_usd) } ${ u.cost.currency } · ${ u.cost.completeness }${ u.cost.completeness === 'partial' ? ' subtotal' : '' }`;
   sections[0].querySelector('.cost-total small').textContent = (u.cost.provenance || []).map(p => `${ p.version } · ${ val(p.verification_status) } · ${ val(p.region) }${ p.reference_region ? ' \xB7 reference ' + p.reference_region : '' }${ p.verification_note ? ' \xB7 ' + p.verification_note : '' }`).join('; ') || 'Pricing provenance unavailable.';
   sections[1].querySelector('.subtle').textContent = u.durations.complete ? 'Complete' : 'Incomplete';
   const times = [
@@ -270,39 +272,52 @@ async function trace() {
     ][i] } · ${ val(times[i]) } s`));
   });
   const timeline = sections[2].querySelector('.timeline');
-  for (const span of e.spans || []) {
-    const step = doc.createElement('div');
-    step.className = 'step';
-    const head = doc.createElement('div');
-    head.className = 'step-head';
-    const op = doc.createElement('span');
-    op.className = 'op';
-    op.textContent = span.operation;
-    const duration = doc.createElement('span');
-    duration.className = 'duration';
-    duration.textContent = span.started_at && span.ended_at ? `${ new Date(span.ended_at) - new Date(span.started_at) } ms` : 'Unavailable';
-    head.append(op, duration);
-    const meta = doc.createElement('div');
-    meta.className = 'step-meta';
-    meta.textContent = `${ val(span.component) } · ${ val(span.status) }`;
-    step.append(head, meta);
-    for (const event of span.events || []) {
-      const details = doc.createElement('details');
-      details.className = 'event';
-      const summary = doc.createElement('summary');
-      summary.textContent = val(event.name);
-      const fields = doc.createElement('div');
-      fields.className = 'kv';
-      for (const [key, value] of Object.entries(event.payload || {})) {
-        const label = doc.createElement('label'), content = doc.createElement('div');
-        label.textContent = key;
-        content.textContent = typeof value === 'object' && value !== null ? JSON.stringify(value) : val(value);
-        fields.append(label, content);
+  timeline.classList.add('bounded-timeline');
+  timeline.tabIndex = 0;
+  timeline.setAttribute('aria-label', 'Scrollable execution timeline');
+  const entries = Array.isArray(e.timeline) ? e.timeline : [];
+  if (!entries.length) {
+    const empty = doc.createElement('p');
+    empty.textContent = 'Timeline evidence is unavailable for this run.';
+    timeline.append(empty);
+  }
+  const nodes = new Map();
+  for (const item of entries) {
+    const step = doc.createElement('div'); step.className = 'step';
+    const head = doc.createElement('div'); head.className = 'step-head';
+    const name = doc.createElement('span'); name.className = 'op'; name.textContent = item.component || 'Recorded operation';
+    const duration = doc.createElement('span'); duration.className = 'duration';
+    duration.textContent = `${item.status || 'Unavailable'} · ${readableDuration(item.duration_ms)}`;
+    head.append(name, duration); step.append(head);
+    const responsibility = doc.createElement('div'); responsibility.className = 'step-meta';
+    responsibility.textContent = item.responsibility || 'Responsibility unavailable.'; step.append(responsibility);
+    const detail = doc.createElement('details'); detail.className = 'event';
+    const summary = doc.createElement('summary'); summary.textContent = 'Component details'; detail.append(summary);
+    const body = doc.createElement('div'); body.className = 'evidence-details';
+    const add = (label, text) => { const p = doc.createElement('p'); p.textContent = `${label}: ${text}`; body.append(p); };
+    add('Model purpose', item.model_purpose || 'Unavailable');
+    const input = item.input_summary, output = item.output_summary;
+    add('Input', input?.query_count != null ? `${input.query_count} recorded queries` : 'Unavailable');
+    add('Output', output?.retrieved_count != null ? `${output.retrieved_count} knowledge IDs retrieved` : output?.selected_count != null ? `${output.selected_count} knowledge IDs selected` : 'Unavailable');
+    for (const event of item.events || []) {
+      const data = event.data || {};
+      const labels = {retrieved_ids:'Retrieved knowledge IDs', selected_ids:'Selected knowledge IDs', reused_ids:'Reused knowledge IDs', relations:'Recorded relationship types', recorded_path_count:'Recorded paths', verdict:'Verdict', decision:'Decision', action:'Action', status:'Status', attempt:'Iteration or attempt', source:'Correction source', candidate_id:'Candidate', result_id:'Result'};
+      const heading = doc.createElement('strong'); heading.textContent = (event.kind || 'Recorded event').replaceAll('_', ' '); body.append(heading);
+      let shown = false;
+      for (const [key, label] of Object.entries(labels)) {
+        const v = data[key];
+        if (v != null && (!Array.isArray(v) || v.length)) { add(label, Array.isArray(v) ? v.join(', ') : String(v)); shown = true; }
       }
-      details.append(summary, fields);
-      step.append(details);
+      if (!shown) add('Details', 'Unavailable');
     }
-    timeline.append(step);
+    detail.append(body); step.append(detail);
+    const children = doc.createElement('div'); children.className = 'timeline-children'; step.append(children);
+    nodes.set(item.id, {step, children, parent: item.parent_id});
+  }
+  for (const item of entries) {
+    const node = nodes.get(item.id), parent = nodes.get(node.parent);
+    if (parent && parent !== node && entries.findIndex(entry => entry.id === node.parent) < entries.findIndex(entry => entry.id === item.id)) parent.children.append(node.step);
+    else timeline.append(node.step);
   }
   sections[3].querySelector('.subtle').textContent = `Selected ${ val(e.selected_candidate_id) } · Delivered ${ val(e.delivered_result_id) }`;
   for (const c of e.candidates || []) {
@@ -321,14 +336,19 @@ async function trace() {
     sections[3].append(candidate);
   }
   const tbody = sections[4].querySelector('tbody');
+  if (!(e.usage || []).length) {
+    const row = doc.createElement('tr'), cell = doc.createElement('td');
+    cell.colSpan = 7; cell.textContent = 'Model usage attempts are unavailable for this run.';
+    row.append(cell); tbody.append(row);
+  }
   for (const item of e.usage || []) {
     const tr = doc.createElement('tr');
     const values = [
         (e.spans || []).find(span => span.span_id === item.span_id)?.attributes?.kind,
         item.model,
         item.status,
-        item.input_tokens,
-        item.output_tokens,
+        item.input_tokens == null ? null : Number(item.input_tokens).toLocaleString('en-US'),
+        item.output_tokens == null ? null : Number(item.output_tokens).toLocaleString('en-US'),
         readableDuration(item.duration_ms),
         (() => { const c = (u.attempts || []).find(a => a.invocation_id === item.invocation_id)?.cost;
           return c?.known_subtotal_usd == null ? null : `${decimalCurrency(c.known_subtotal_usd)} · ${c.completeness}`; })()
