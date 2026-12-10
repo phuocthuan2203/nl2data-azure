@@ -8,7 +8,9 @@ from uuid import UUID
 
 from app.contracts.typed_values import decode_value
 from app.product.evidence.catalog import public_knowledge
-from app.product.financial_guard import _COLUMNS, _QUERY
+from pglast import ast, parse_sql
+
+from app.integrations.sql.executor import _walk, validate_sql
 
 _LABELS = {'customer_count': 'customers', 'account_count': 'accounts',
            'transaction_count': 'transactions', 'loan_count': 'loans'}
@@ -59,22 +61,54 @@ def answer_message(result):
     count = result.row_count
     if not result.is_complete:
         return f"The query returned {count:,} {'row' if count == 1 else 'rows'}; the result is incomplete."
+    if result.rows and 1 <= len(result.columns) <= 4:
+        summaries = []
+        for row in result.rows[:3]:
+            values = []
+            for column, cell in zip(result.columns, row, strict=True):
+                value = decode_value(cell)
+                if value is None:
+                    rendered = 'NULL'
+                elif isinstance(value, (str, int, float, Decimal, date, datetime, bool)):
+                    rendered = str(value)
+                else:
+                    return f"The query returned {count:,} {'row' if count == 1 else 'rows'}. See the result table for details."
+                if len(rendered) > 80 or any(ord(ch) < 32 for ch in rendered):
+                    return f"The query returned {count:,} {'row' if count == 1 else 'rows'}. See the result table for details."
+                label = column.name.replace('_', ' ') if re.fullmatch(r'[A-Za-z][A-Za-z0-9_ ]{0,79}', column.name) else 'value'
+                values.append(f'{label}: {rendered}')
+            summaries.append(', '.join(values))
+        return f"The query returned {count:,} {'row' if count == 1 else 'rows'}: {'; '.join(summaries)}. See the result table for details."
     return f"The query returned {count:,} {'row' if count == 1 else 'rows'}. See the result table for details."
 
 
 def safe_sql(sql):
-    match = _QUERY.fullmatch(sql or '')
-    if not match or (match['column'] != '*' and
-                     match['column'].lower() != _COLUMNS[match['asset'].lower()]):
+    if not isinstance(sql, str) or len(sql) > 100_000 or '--' in sql or '/*' in sql or '*/' in sql:
         return None
-    return f"SELECT {match['column'].lower()} FROM public_financial.{match['asset'].lower()}"
+    if re.search(r'(?i)password|passwd|secret|credential|token|benchmark|api[_-]?key|bearer|private[_-]?key|\b\d{12,}\b', sql):
+        return None
+    try:
+        validate_sql(sql)
+        for node in _walk(parse_sql(sql)):
+            if isinstance(node, ast.A_Const) and isinstance(node.val, ast.String):
+                value = node.val.sval
+                safe_words = {'a', 'b', 'c', 'd', 'm', 'f', 'classic', 'gold', 'junior',
+                              'owner', 'disponent', 'monthly', 'weekly', 'yearly',
+                              'year', 'month', 'day', 'quarter', 'week', 'hour', 'minute', 'second',
+                              'yyyy', 'yy', 'mm', 'dd', 'yyyy-mm', 'yyyy-mm-dd'}
+                if not (value.casefold() in safe_words
+                        or re.fullmatch(r'\d{4}-\d{2}-\d{2}', value)):
+                    return None
+    except (ValueError, TypeError):
+        return None
+    return sql
 
 
 def _ids(value):
     return [item for item in value if isinstance(item, str) and _ID.fullmatch(item)][:100] if isinstance(value, (list, tuple)) else []
 
 
-_SAFE_QUERY_WORDS = frozenset(['account', 'accounts', 'client', 'clients', 'customer', 'customers', 'loan', 'loans', 'transaction', 'transactions', 'bank', 'financial', 'number', 'count', 'total', 'of', 'the', 'a', 'an', 'and', 'or', 'for', 'in', 'by', 'how', 'many', 'are', 'is', 'what', 'which', 'with', 'all', 'show', 'give', 'me', 'amount', 'amounts', 'average', 'balance', 'balances', 'sum', 'minimum', 'maximum', 'correction', 'knowledge', 'need', 'interest', 'rate', 'rates', 'payment', 'payments', 'fee', 'fees', 'monthly', 'yearly', 'deposit', 'deposits', 'withdrawal', 'withdrawals', 'district', 'districts', 'region', 'regions', 'status', 'card', 'cards', 'owner', 'owners', 'frequency', 'type', 'duration', 'debit', 'credit', 'initial', 'first', 'last', 'final'])
+_SAFE_QUERY_WORDS = frozenset(['account', 'accounts', 'client', 'clients', 'customer', 'customers', 'loan', 'loans', 'transaction', 'transactions', 'bank', 'financial', 'number', 'count', 'total', 'of', 'the', 'a', 'an', 'and', 'or', 'for', 'in', 'by', 'how', 'many', 'are', 'is', 'what', 'which', 'with', 'all', 'show', 'give', 'me', 'amount', 'amounts', 'average', 'balance', 'balances', 'sum', 'minimum', 'maximum', 'correction', 'knowledge', 'need', 'interest', 'rate', 'rates', 'payment', 'payments', 'fee', 'fees', 'monthly', 'yearly', 'year', 'years', 'distribution', 'deposit', 'deposits', 'withdrawal', 'withdrawals', 'district', 'districts', 'region', 'regions', 'status', 'card', 'cards', 'owner', 'owners', 'frequency', 'type', 'duration', 'debit', 'credit', 'initial', 'first', 'last', 'final'])
 
 
 def _safe_queries(queries):
@@ -82,7 +116,7 @@ def _safe_queries(queries):
         return []
     result = []
     for query in queries[:20]:
-        if not isinstance(query, str) or len(query) > 160 or not re.fullmatch(r'[A-Za-z \t\r\n?:]+', query):
+        if not isinstance(query, str) or len(query) > 160 or not re.fullmatch(r'[A-Za-z \t\r\n?:.]+', query):
             continue
         words = re.findall(r'[A-Za-z]+', query)
         if words and all(word.casefold() in _SAFE_QUERY_WORDS for word in words):
@@ -231,6 +265,8 @@ def project_evidence(evidence, raw_spans=None, results=()):
         if span.operation == 'model.invoke' and isinstance(prompt_id, str) and prompt_id in ('interpreter', 'planner', 'validator'):
             name = prompt_id.title()
             responsibility = purpose
+        if span.operation == 'model.invoke' and prompt_id == 'baseline.direct':
+            name, responsibility = 'SQL generation', purpose
         input_summary = None
         for recorded in span.events:
             queries = recorded.payload.get('queries')
@@ -278,12 +314,47 @@ def project_evidence(evidence, raw_spans=None, results=()):
                    'is_delivered': c.is_delivered} for c in evidence.candidates]
     return {'run_id': evidence.run_id, 'owner_id': evidence.owner_id, 'engine': evidence.engine if evidence.engine in ('baseline', 'proposed', 'fixture') else None,
             'target': evidence.target if evidence.target == 'financial' else None, 'spans': legacy, 'timeline': timeline,
+            'architecture': _architecture(timeline, ordered, candidates),
             'usage': _usage(evidence.usage, ordered), 'usage_summary': evidence.usage_summary, 'durations': evidence.durations,
             'elapsed_seconds': evidence.elapsed_seconds,
             'selected_candidate_id': evidence.selected_candidate_id,
             'selected_result_id': evidence.selected_result_id,
             'delivered_result_id': evidence.delivered_result_id,
             'selected_sql': safe_sql(evidence.selected_sql), 'candidates': candidates}
+
+
+def _architecture(timeline, spans, candidates):
+    """Group only explicitly linked spans; retain the original timeline separately."""
+    entries = {item['id']: item for item in timeline}
+    raw = {str(span.span_id): span for span in spans}
+    operations = {'baseline', 'proposed.workflow', 'retrieval', 'graph_retrieval', 'sql.execute'}
+    components = []
+    for item in timeline:
+        span = raw[item['id']]
+        prompt = span.attributes.get('prompt_id')
+        model_component = span.operation == 'model.invoke' and isinstance(prompt, str) and prompt in _PURPOSES
+        if span.operation not in operations and not model_component:
+            continue
+        children = [child for child in timeline if child['parent_id'] == item['id']]
+        summaries = [child for child in children if child['operation'] == 'product.model_summary']
+        node = {**item, 'technical_span_ids': [child['id'] for child in children],
+                'model_summaries': [{'span_id': child['id'], 'input_summary': child['input_summary'],
+                                     'output_summary': child['output_summary']} for child in summaries]}
+        if len(summaries) == 1:
+            node['input_summary'] = summaries[0]['input_summary']
+            node['output_summary'] = summaries[0]['output_summary']
+        if span.operation == 'sql.execute':
+            ids = {(event['data'].get('candidate_id'), event['data'].get('result_id')) for event in item['events']
+                   if event['kind'] == 'sql_execution'}
+            matches = [candidate for candidate in candidates if (candidate['candidate_id'], candidate['result_id']) in ids]
+            if len(matches) == 1:
+                node['input_summary'] = {'sql': matches[0]['sql']} if matches[0]['sql'] else None
+                node['output_summary'] = {'status': matches[0]['status'], 'row_count': matches[0]['row_count']}
+        components.append(node)
+    component_ids = {node['id'] for node in components}
+    return {'components': components,
+            'unassigned_span_ids': [item['id'] for item in timeline if item['id'] not in component_ids
+                and item['parent_id'] not in component_ids and item['parent_id'] not in entries]}
 
 
 def _usage(usages, spans):

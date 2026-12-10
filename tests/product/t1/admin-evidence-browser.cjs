@@ -17,6 +17,7 @@ const assert = require('node:assert/strict');
     ws.send(JSON.stringify({id, method:'Runtime.evaluate', params:{expression, returnByValue:true, awaitPromise:true}}));
   });
   const outcome = await evaluate(String.raw`(async () => {
+    const parity=${JSON.stringify(process.env.ACCEPT_PARITY || '0')};
     const wait=ms=>new Promise(r=>setTimeout(r,ms));
     const check=(ok,message)=>{if(!ok)throw Error(message)};
     const request=(path,identity='owner',method='GET',body=null)=>fetch(path,{method,headers:{'X-Accept-Identity':identity,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
@@ -49,11 +50,27 @@ const assert = require('node:assert/strict');
         if(category==='ANSWERED'){
           check(userEvidence.timeline.some(x=>x.operation==='product.model_summary' && x.input_summary && x.output_summary),'model summaries absent');
           check(userEvidence.usage.length>0 && userEvidence.candidates.length>0,'usage/candidates absent');
+          const components=userEvidence.architecture?.components || [];
+          const model=components.find(x=>x.component===(engine==='proposed'?'Planner':'SQL generation'));
+          check(model?.input_summary?.question && model?.output_summary?.decision,'architecture model input/output absent');
+          check(model.model_summaries?.length===1 && model.technical_span_ids.includes(model.model_summaries[0].span_id),'summary parent missing');
+          const candidate=userEvidence.candidates.find(c=>c.is_selected && c.is_delivered);
+          check(candidate?.sql && candidate.sql===userEvidence.selected_sql && /\bFROM\s+example\b/i.test(candidate.sql),'persisted non-aggregate-release SQL absent');
+          check(components.some(c=>c.operation==='sql.execute' && c.input_summary?.sql===candidate.sql && c.output_summary?.status==='SUCCESS'),'execution candidate link absent');
           if(engine==='proposed') check(userEvidence.timeline.some(x=>x.events.some(e=>e.kind==='graph_retrieval')),'graph evidence absent');
         }
         runs.push({...detail.run, evidence_span_id:detail.execution_evidence.outcome_summary?.span_id,
           first_span_id:detail.execution_evidence.timeline[0]?.id});
       }
+    }
+    if(parity==='1') for(const engine of ['baseline','proposed']){
+      const run=await start('owner',engine,'transactions by year');
+      check(run.outcome_category==='ANSWERED','year result missing');
+      const result=(await (await request('/api/runs/'+run.run_id+'/result','owner')).json()).result;
+      check(result.rows.length===6 && run.response.message.includes('year:') && run.response.message.includes('result table'),'multirow answer not based on delivered result');
+      const evidence=(await (await request('/api/admin/runs/'+run.run_id,'admin')).json()).execution_evidence;
+      check(evidence.candidates.some(c=>c.is_selected&&c.is_delivered&&c.sql&&c.sql===evidence.selected_sql),'year SQL not disclosed');
+      if(engine==='proposed') check(evidence.architecture.components.some(c=>c.component==='Planner'&&c.input_summary?.question&&c.output_summary?.decision),'year planner summary missing');
     }
     const historical=await (await request('/api/admin/runs/00000000-0000-4000-8000-000000000777','admin')).json();
     check(historical.execution_evidence?.timeline.length===0 && historical.execution_evidence.usage.length===0,'historical fabricated evidence');

@@ -80,8 +80,7 @@ def test_recorded_model_summary_becomes_meaningful_structured_input_and_output()
     assert node['output_summary']['decision'] == 'PROCEED'
     assert node['output_summary']['intent'] == 'account total'
     assert node['output_summary']['knowledge_needs'] == ['amount']
-    assert node['input_summary']['sql'] is None
+    assert node['input_summary']['sql'] == 'SELECT * FROM financial.account'
     assert node['input_summary']['execution_status'] == 'SUCCESS'
     assert node['output_summary']['requirement_status_counts'] == {'SUPPORTED': 1, 'UNMET': 2}
-    assert 'financial.account' not in str(node)
     assert 'sensitive-marker' not in str(node)

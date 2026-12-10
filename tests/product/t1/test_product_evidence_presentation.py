@@ -68,7 +68,8 @@ def test_projection_drops_nested_internal_payloads_and_unsafe_sql():
     assert events[3]['data'] == {'attempt': 1, 'source': 'validator'}
     assert result['selected_sql'] is None and result['candidates'][0]['sql'] is None
     assert safe_sql('SELECT customer_count FROM public_financial.customers') is not None
-    assert safe_sql('SELECT * FROM public.account') is None
+    assert safe_sql('SELECT * FROM public.account') == 'SELECT * FROM public.account'
+    assert safe_sql("SELECT * FROM public.account WHERE account_id = 'private-benchmark-secret'") is None
 
 
 @pytest.fixture
@@ -261,7 +262,7 @@ def test_public_scalar_and_table_answers_preserve_recorded_values():
                         rows=((encode_value('one'), encode_value(1)),
                               (encode_value('two'), encode_value(2))),
                         row_count=2, is_complete=True)
-    assert answer_message(table) == 'The query returned 2 rows. See the result table for details.'
+    assert answer_message(table) == 'The query returned 2 rows: a: one, b: 1; a: two, b: 2. See the result table for details.'
     assert 'incomplete' in answer_message(table.model_copy(update={'is_complete': False}))
 
 
