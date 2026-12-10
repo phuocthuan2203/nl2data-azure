@@ -156,3 +156,10 @@ Rollback dự kiến: giữ app nội bộ hoặc ngừng revision mới; chỉ 
 - Owner đã duyệt và Azure đã xác minh role `Search Index Data Reader` cho `azure-experiment-api-mi`, chỉ ở index `nl2data-financial-r2`. Role assignment ID: `33ec9a4d-b13e-470c-9c90-58d11d4b36c0`; xóa assignment này khi teardown. Data-plane access chưa được kiểm thử bằng managed identity.
 - Image commit `91380cd187417801984bac08fe1525f129149666` đã publish vào `azureexperimente72.azurecr.io/nl2data-product`; ACR xác nhận digest `sha256:57bf0d3200cb2c9ae985658fc9aff4f4ec73ea8524b2dc9e8c43a276e84706df`. Khi triển khai, tham chiếu bằng digest để tránh tag thay đổi; xóa image khi teardown.
 - Owner xác nhận credit còn 97 USD, hết hạn 2027-10-16; deadline teardown vẫn trước 2027-01-10. PostgreSQL, dữ liệu Financial và chi phí vận hành tiếp tục do T1, T2 và T4 xác minh.
+
+### Kiểm tra prerequisite deployment 10/12/2026
+
+- Theo bàn giao T1, hai database product và Financial đã tồn tại; product ở revision `0050_user_display_name`. CA bundle `/etc/ssl/certs/ca-certificates.crt` tồn tại trong image đã publish.
+- Kiểm tra metadata bằng Entra admin: Financial chưa có bảng business; managed identity kế thừa `nl2data_readonly`, xung đột với Financial executor. Role này không có SELECT trên 12 bảng product và không có dependency trong `pg_shdepend` được quan sát; chưa chứng minh không có consumer khác. Đang chờ owner phê duyệt thu hồi membership cụ thể; không sửa executor.
+- Key Vault chưa có secret Gremlin. Chưa xác minh graph readback hoặc Search bằng managed identity. Không nhập Financial cho đến khi có phê duyệt dữ liệu và quyền sử dụng.
+- `initial_settings` bật admission; không chạy trước khi Financial, quyền và dependency sẵn sàng. Easy Auth claim mapping và ranh giới ingress vẫn cần xác minh live; chưa triển khai app.
