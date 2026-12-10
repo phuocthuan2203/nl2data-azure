@@ -276,7 +276,7 @@ async function settings() {
   write(rows[0], d.initial_credits);
   write(rows[1], d.enabled_engines.join(', ') || 'None');
   write(rows[2], d.configuration_source);
-  write(host.querySelector('.notice'), `Admission ${ d.admission_enabled ? 'enabled' : 'disabled' } · effective runtime ${ d.effective_runtime_verified ? 'verified' : 'unverified' }.`);
+  write(host.querySelector('.notice'), `Admission ${ d.admission_enabled ? 'enabled' : 'disabled' } · lifetime runs ${ d.admission_consumed } / ${ d.admission_limit } · effective runtime ${ d.effective_runtime_verified ? 'verified' : 'unverified' }.`);
   let edit = $('edit-settings');
   if (!edit) {
     edit = button('Edit settings', () => editSettings(d), 'btn');
@@ -303,7 +303,8 @@ function editSettings(settingsData) {
   };
   const enabled = booleanSelect(settingsData.admission_enabled);
   const credits = el('input'); credits.type = 'number'; credits.min = '0'; credits.step = '1'; credits.value = settingsData.initial_credits;
-  form.append(field('Enable new questions', enabled), field('New user credits', credits));
+  const limit = el('input'); limit.type = 'number'; limit.min = String(settingsData.admission_limit); limit.step = '1'; limit.value = settingsData.admission_limit;
+  form.append(field('Enable new questions', enabled), field('New user credits', credits), field('Lifetime admission limit', limit));
   const engines = settingsData.supported_engines.map(name => {
     const input = booleanSelect(settingsData.enabled_engines.includes(name));
     form.append(field(name, input)); return [name, input];
@@ -313,9 +314,11 @@ function editSettings(settingsData) {
   actions.append(button('Save changes', async () => {
     const n = Number(credits.value);
     if (!credits.value.trim() || !Number.isSafeInteger(n) || n < 0) throw new Error('Enter a non-negative whole number.');
+    const max = Number(limit.value);
+    if (!limit.value.trim() || !Number.isSafeInteger(max) || max < settingsData.admission_limit) throw new Error('The lifetime limit may only increase.');
     if (!confirm('Apply these settings?')) return;
     await api('/api/admin/settings', {method: 'PATCH', body: JSON.stringify({
-      admission_enabled: enabled.value === 'true', initial_credits: n,
+      admission_enabled: enabled.value === 'true', initial_credits: n, admission_limit: max,
       enabled_engines: engines.filter(([, input]) => input.value === 'true').map(([name]) => name)
     })});
     dialog.close(); await settings();
