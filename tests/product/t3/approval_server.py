@@ -41,11 +41,11 @@ class Handler(BaseHTTPRequestHandler):
             detail = {'usage': {'input_tokens': 5, 'output_tokens': 2, 'cached_tokens': None,
                                 'chat_invocations': 1, 'chat_attempts': 1},
                       'durations': {'complete': True, 'queue_wait_seconds': 0.1,
-                                    'processing_seconds': 1.2, 'clarification_wait_seconds': 0},
+                                    'processing_seconds': 0.33, 'clarification_wait_seconds': 4.68},
                       'cost': {'known_subtotal_usd': '0.00000003', 'currency': 'USD',
                                'completeness': 'complete'}, 'attempts': []}
             if run_id.startswith('new'):
-                detail['execution_evidence'] = {'timeline': [{'id': 's1', 'sequence': 1,
+                detail['execution_evidence'] = {'elapsed_seconds': 5.03, 'timeline': [{'id': 's1', 'sequence': 1,
                     'component': 'Knowledge retrieval', 'responsibility': 'Retrieve knowledge',
                     'status': 'success', 'duration_ms': 12, 'events': [{'kind': 'retrieval',
                     'data': {'retrieved_ids': ['K001'], 'items': [{'id': 'K001',

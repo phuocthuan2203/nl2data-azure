@@ -246,7 +246,8 @@ async function openRun(run) {
   const fields = d.querySelectorAll('.row strong');
   write(fields[0], run.question);
   write(fields[1], run.engine);
-  write(fields[2], detail.durations.processing_seconds == null ? null : `${ detail.durations.processing_seconds } s`);
+  const elapsed = detail.execution_evidence?.elapsed_seconds;
+  write(fields[2], elapsed == null ? null : readableDuration(elapsed * 1000));
   write(d.querySelector('.notice'), run.error?.message || run.outcome_reason || 'No failure information recorded.');
   const disclosure = $('admin-evidence');
   disclosure.open = false;

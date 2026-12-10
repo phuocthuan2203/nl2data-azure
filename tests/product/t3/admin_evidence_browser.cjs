@@ -16,6 +16,7 @@ const assert = require('node:assert/strict');
     for (const type of ['new-success','new-failed','historical']) {
       const run={run_id:type,user_id:'owner',question:'Synthetic question',engine,status:type==='new-failed'?'FAILED':'COMPLETED',outcome:type==='new-failed'?'failed':'answer'};
       await evaluate(`show('runs'); openRun(${JSON.stringify(run)})`);
+      await check(`document.querySelectorAll('#run-detail .row strong')[2].textContent === ${JSON.stringify(type === 'historical' ? 'Unavailable' : '5.03 s')}`, `${engine} ${type} elapsed`);
       await evaluate("document.querySelector('#admin-evidence summary').click()");
       await check("document.querySelector('#admin-evidence-frame').contentDocument?.querySelectorAll('section.panel').length===5",`${engine} ${type} frame`);
       await check("(()=>{let d=document.querySelector('#admin-evidence-frame').contentDocument;return d.body.textContent.includes('Usage summary') && d.body.textContent.includes('Time breakdown') && d.body.textContent.includes('Trace timeline') && d.body.textContent.includes('Model usage attempts')})()",'shared sections');
