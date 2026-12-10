@@ -299,14 +299,36 @@ async function trace() {
     const input = item.input_summary, output = item.output_summary;
     add('Input', input?.query_count != null ? `${input.query_count} recorded queries` : 'Unavailable');
     add('Output', output?.retrieved_count != null ? `${output.retrieved_count} knowledge IDs retrieved` : output?.selected_count != null ? `${output.selected_count} knowledge IDs selected` : 'Unavailable');
+    for (const attempt of (e.usage || []).filter(usage => usage.span_id === item.id)) {
+      add('Model attempt', [attempt.purpose || 'Purpose unavailable', attempt.model || 'Model unavailable', attempt.status || 'Status unavailable'].join(' · '));
+      add('Tokens', `Input ${attempt.input_tokens == null ? '—' : Number(attempt.input_tokens).toLocaleString('en-US')} · Output ${attempt.output_tokens == null ? '—' : Number(attempt.output_tokens).toLocaleString('en-US')} · Cached ${attempt.cached_tokens == null ? '—' : Number(attempt.cached_tokens).toLocaleString('en-US')}`);
+      add('Attempt duration and estimated cost', `${readableDuration(attempt.duration_ms)} · ${decimalCurrency(attempt.estimated_cost)}`);
+    }
     for (const event of item.events || []) {
       const data = event.data || {};
-      const labels = {retrieved_ids:'Retrieved knowledge IDs', selected_ids:'Selected knowledge IDs', reused_ids:'Reused knowledge IDs', relations:'Recorded relationship types', recorded_path_count:'Recorded paths', verdict:'Verdict', decision:'Decision', action:'Action', status:'Status', attempt:'Iteration or attempt', source:'Correction source', candidate_id:'Candidate', result_id:'Result'};
+      const labels = {retrieved_ids:'Retrieved knowledge IDs', selected_ids:'Selected knowledge IDs', reused_ids:'Reused knowledge IDs', relations:'Recorded relationship types', recorded_path_count:'Recorded paths', verdict:'Verdict', decision:'Decision', action:'Action', status:'Status', attempt:'Iteration or attempt', source:'Correction source', candidate_id:'Candidate', result_id:'Result', queries:'Recorded retrieval queries', input_fields:'Recorded input fields', input_knowledge_ids:'Knowledge IDs supplied to model', requirement_count:'Requirement count', public_sql:'Public SQL', invocation_id:'Invocation'};
       const heading = doc.createElement('strong'); heading.textContent = (event.kind || 'Recorded event').replaceAll('_', ' '); body.append(heading);
       let shown = false;
       for (const [key, label] of Object.entries(labels)) {
         const v = data[key];
         if (v != null && (!Array.isArray(v) || v.length)) { add(label, Array.isArray(v) ? v.join(', ') : String(v)); shown = true; }
+      }
+      for (const [key, label] of [['items', 'Retrieved knowledge'], ['selected_items', 'Selected knowledge']]) {
+        for (const knowledge of Array.isArray(data[key]) ? data[key] : []) {
+          const heading = doc.createElement('p'); heading.textContent = `${label}: ${knowledge.id || 'Unavailable'} · ${knowledge.title || 'Title unavailable'}`; body.append(heading);
+          if (knowledge.statement != null) add('Statement', knowledge.statement);
+          if (knowledge.source != null) add('Source', `${knowledge.source}${knowledge.source_version ? ' · ' + knowledge.source_version : ''}`);
+          if (knowledge.score != null) add('Relevance score', String(knowledge.score));
+          if (knowledge.rank != null) add('Rank', String(knowledge.rank));
+          shown = true;
+        }
+      }
+      for (const edge of Array.isArray(data.knowledge_edges) ? data.knowledge_edges : []) {
+        add('Knowledge relationship', `${edge.source_id} ${edge.relation} ${edge.target_id}`); shown = true;
+      }
+      if (data.requirement_status_counts && typeof data.requirement_status_counts === 'object') {
+        for (const [status, count] of Object.entries(data.requirement_status_counts)) add(`Requirements ${status}`, String(count));
+        shown = true;
       }
       if (!shown) add('Details', 'Unavailable');
     }
@@ -344,14 +366,14 @@ async function trace() {
   for (const item of e.usage || []) {
     const tr = doc.createElement('tr');
     const values = [
-        (e.spans || []).find(span => span.span_id === item.span_id)?.attributes?.kind,
+        item.kind || (e.spans || []).find(span => span.span_id === item.span_id)?.attributes?.kind,
         item.model,
         item.status,
         item.input_tokens == null ? null : Number(item.input_tokens).toLocaleString('en-US'),
         item.output_tokens == null ? null : Number(item.output_tokens).toLocaleString('en-US'),
         readableDuration(item.duration_ms),
         (() => { const c = (u.attempts || []).find(a => a.invocation_id === item.invocation_id)?.cost;
-          return c?.known_subtotal_usd == null ? null : `${decimalCurrency(c.known_subtotal_usd)} · ${c.completeness}`; })()
+          return c?.known_subtotal_usd == null ? (item.estimated_cost == null ? null : decimalCurrency(item.estimated_cost)) : `${decimalCurrency(c.known_subtotal_usd)} · ${c.completeness}`; })()
       ];
     values.forEach((v, index) => {
       const td = doc.createElement('td');
