@@ -170,3 +170,5 @@ Rollback dự kiến: giữ app nội bộ hoặc ngừng revision mới; chỉ 
 - Đã cấp SELECT cho managed identity trên đúng tám bảng; metadata báo không có quyền ghi. Membership `nl2data_readonly` chưa thu hồi vì chưa chứng minh mọi consumer không bị ảnh hưởng; executor tiếp tục từ chối membership.
 - Key Vault chứa `nl2data-gremlin-readonly-key` (Cosmos account-wide read-only key); secret-scoped role assignment `92dcb23f-210c-4c6f-8108-37c39ece6da8`. Readback graph có 143 vertex, 415 edge nhưng nội dung một số KnowledgeUnit lệch projection; không sửa graph dùng chung.
 - Admission phải đóng tới khi xác nhận quyền dữ liệu, chặn lộ bản ghi, giới hạn chi phí cho đăng ký công khai, runtime identity và graph đúng projection. Chưa cấu hình Easy Auth, domain hoặc production pricing; không chạy `initial_settings` vì script bật admission.
+
+- Image đăng ký học thuật commit `67d601027b7e56d1b3af804c39385c464fb517af` đã publish tại `azureexperimente72.azurecr.io/nl2data-product`, manifest digest `sha256:347ef1676632310ca8ad7ef5220543bd8f680a84e349de060ebddb85ed19ea27`. Image chưa deploy; xóa theo quy trình teardown được owner phê duyệt.
