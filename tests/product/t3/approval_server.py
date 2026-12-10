@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 WEB = Path(__file__).resolve().parents[3] / 'app/web'
-state = {'role': 'USER', 'status': 'PENDING', 'posts': 0}
+state = {'role': 'USER', 'status': 'PENDING', 'posts': 0, 'concurrent': 5, 'initial': 3}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -36,11 +36,25 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({'status': 'COMPLETED', 'terminal_action': 'ANSWER', 'response': None if state['status'] == 'PENDING' else {'message': 'An earlier answer.'}})
         if path == '/api/admin/users':
             return self.reply({'items': [{'id': 'user-1', 'role': 'USER', 'status': state['status'], 'credits': 3, 'display_name': 'Ordinary user', 'email': 'user@example.test'}], 'total': 1})
+        if path == '/api/admin/users/user-1/credit-activity':
+            return self.reply({'items': []})
+        if path == '/api/admin/settings':
+            return self.reply({'initial_credits': state['initial'], 'concurrent_run_limit': state['concurrent'],
+                               'admission_enabled': True, 'admission_consumed': 1, 'admission_limit': 300,
+                               'enabled_engines': ['Baseline', 'Proposed'], 'supported_engines': ['Baseline', 'Proposed'],
+                               'configuration_source': 'test', 'effective_runtime_verified': True})
         if path == '/api/admin/overview':
             return self.reply({'questions': 0, 'outcomes': {}, 'processing_seconds': {}, 'cost': {'known_subtotal_usd': None, 'completeness': 'unknown'}, 'dependency_health': {}})
         return self.reply({'detail': 'Not found'}, 404)
 
     def do_PATCH(self):
+        if self.path == '/api/admin/settings' and state['role'] == 'ADMIN':
+            payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            if not 1 <= payload['concurrent_run_limit'] <= 5:
+                return self.reply({'detail': 'Invalid concurrent run limit'}, 422)
+            state['concurrent'] = payload['concurrent_run_limit']
+            state['initial'] = payload['initial_credits']
+            return self.reply(payload)
         if self.path != '/api/admin/users/user-1' or state['role'] != 'ADMIN':
             return self.reply({'detail': 'Forbidden'}, 403)
         payload = json.loads(self.rfile.read(int(self.headers['Content-Length'])))

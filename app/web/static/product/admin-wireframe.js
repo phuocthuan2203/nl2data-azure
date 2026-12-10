@@ -90,7 +90,7 @@ function renderUsers() {
     const tr = el('tr'), name = el('td'), strong = el('strong', u.display_name || 'Unavailable'), email = el('span', u.email, 'label');
     name.append(strong, el('br'), email);
     const role = el('td', u.role), status = el('td');
-    const label = u.status === 'PENDING' ? 'Pending approval' : u.status === 'ACTIVE' && u.role === 'USER' ? 'Approved' : u.status;
+    const label = u.status === 'PENDING' ? 'Pending approval' : u.status === 'ACTIVE' && u.role === 'USER' ? 'Approved' : u.status === 'DISABLED' ? 'Suspended' : u.status;
     const badge = el('span', label, u.status === 'ACTIVE' ? 'status' : 'status warn');
     status.append(badge);
     const credits = el('td', u.credits, 'num'), action = el('td');
@@ -116,10 +116,10 @@ function openUser(u) {
   const d = $('user-detail');
   write(d.querySelector('h2'), u.display_name);
   write(d.querySelector('.section-head p'), u.email);
-  write(d.querySelector('.section-head .status'), u.status);
+  write(d.querySelector('.section-head .status'), u.status === 'DISABLED' ? 'Suspended' : u.status);
   const fields = d.querySelectorAll('.row strong');
   write(fields[0], u.role);
-  write(fields[1], u.status);
+  write(fields[1], u.status === 'DISABLED' ? 'Suspended' : u.status);
   write($('balance'), u.credits);
   const activity = d.querySelectorAll('.panel')[1];
   const notice = activity.querySelector('.notice');
@@ -189,7 +189,6 @@ $('edit-account').onclick = () => {
   $('account-dialog').querySelector('.muted').textContent = currentUser.email;
   $('role').value = currentUser.role === 'ADMIN' ? 'Admin' : 'User';
   $('account-status').value = currentUser.status === 'PENDING' ? 'Pending approval' : currentUser.status === 'ACTIVE' ? 'Active' : 'Suspended';
-  $('account-status').options[0].disabled = currentUser.status === 'DISABLED';
   $('account-result').textContent = '';
   $('account-dialog').showModal();
 };
@@ -291,6 +290,7 @@ async function settings() {
   write(rows[0], d.initial_credits);
   write(rows[1], d.enabled_engines.join(', ') || 'None');
   write(rows[2], d.configuration_source);
+  write(rows[3], d.concurrent_run_limit);
   write(host.querySelector('.notice'), `Admission ${ d.admission_enabled ? 'enabled' : 'disabled' } · lifetime runs ${ d.admission_consumed } / ${ d.admission_limit } · effective runtime ${ d.effective_runtime_verified ? 'verified' : 'unverified' }.`);
   let edit = $('edit-settings');
   if (!edit) {
@@ -319,7 +319,10 @@ function editSettings(settingsData) {
   const enabled = booleanSelect(settingsData.admission_enabled);
   const credits = el('input'); credits.type = 'number'; credits.min = '0'; credits.step = '1'; credits.value = settingsData.initial_credits;
   const limit = el('input'); limit.type = 'number'; limit.min = String(settingsData.admission_limit); limit.step = '1'; limit.value = settingsData.admission_limit;
-  form.append(field('Enable new questions', enabled), field('New user credits', credits), field('Lifetime admission limit', limit));
+  const concurrent = el('input'); concurrent.type = 'number'; concurrent.min = '1'; concurrent.max = '5'; concurrent.step = '1'; concurrent.value = settingsData.concurrent_run_limit;
+  const creditField = field('New user credits', credits);
+  creditField.append(el('small', 'Applies only to newly created accounts.'));
+  form.append(field('Enable new questions', enabled), creditField, field('Lifetime admission limit', limit), field('Concurrent run limit', concurrent));
   const engines = settingsData.supported_engines.map(name => {
     const input = booleanSelect(settingsData.enabled_engines.includes(name));
     form.append(field(name, input)); return [name, input];
@@ -331,9 +334,11 @@ function editSettings(settingsData) {
     if (!credits.value.trim() || !Number.isSafeInteger(n) || n < 0) throw new Error('Enter a non-negative whole number.');
     const max = Number(limit.value);
     if (!limit.value.trim() || !Number.isSafeInteger(max) || max < settingsData.admission_limit) throw new Error('The lifetime limit may only increase.');
+    const concurrency = Number(concurrent.value);
+    if (!concurrent.value.trim() || !Number.isSafeInteger(concurrency) || concurrency < 1 || concurrency > 5) throw new Error('Concurrent run limit must be a whole number from 1 to 5.');
     if (!confirm('Apply these settings?')) return;
     await api('/api/admin/settings', {method: 'PATCH', body: JSON.stringify({
-      admission_enabled: enabled.value === 'true', initial_credits: n, admission_limit: max,
+      admission_enabled: enabled.value === 'true', initial_credits: n, admission_limit: max, concurrent_run_limit: concurrency,
       enabled_engines: engines.filter(([, input]) => input.value === 'true').map(([name]) => name)
     })});
     dialog.close(); await settings();
