@@ -1,0 +1,36 @@
+'use strict';
+const fs=require('node:fs');
+(async()=>{
+ const port=fs.readFileSync(process.argv[2],'utf8').split('\n')[0];
+ const pages=await(await fetch(`http://127.0.0.1:${port}/json`)).json();
+ const page=pages.find(x=>x.type==='page'&&x.url.includes('/product/user'));
+ if(!page)throw Error('user page missing');
+ const ws=new WebSocket(page.webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);
+ let id=0;const pending=new Map();ws.onmessage=e=>{let m=JSON.parse(e.data);if(pending.has(m.id)){pending.get(m.id)(m);pending.delete(m.id)}};
+ const call=(method,params={})=>new Promise(r=>{const n=++id;pending.set(n,r);ws.send(JSON.stringify({id:n,method,params}))});
+ const ev=async expression=>{const x=await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(x.result.exceptionDetails)throw Error(x.result.exceptionDetails.exception?.description||x.result.exceptionDetails.text);return x.result.result.value};
+ const result=await ev(`(async()=>{
+ const wait=ms=>new Promise(r=>setTimeout(r,ms)),check=(x,m)=>{if(!x)throw Error(m)};
+ const get=async(p,h={})=>{let r=await fetch(p,{headers:h});check(r.ok,p+' '+r.status);return r.json()};
+ const create=async(q,key)=>{let r=await fetch('/api/runs',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({engine:'baseline',target:'financial',question:q,profile:'fixture'})});check(r.status===202,'create '+r.status);let run=await r.json();for(let n=0;n<200;n++){let v=await get('/api/runs/'+run.run_id);if(v.status==='COMPLETED')return run.run_id;await wait(30)}throw Error('timeout')};
+ document.cookie='test_identity=owner; path=/; SameSite=Strict';
+ const owner=await get('/api/me');const approve=await fetch('/api/admin/users/'+owner.id,{method:'PATCH',headers:{'X-Accept-Identity':'admin','Content-Type':'application/json'},body:JSON.stringify({status:'ACTIVE'})});check(approve.ok,'reactivate '+approve.status);await refresh();
+ const key=crypto.randomUUID(), first=await create('how many accounts',key), second=await create('how many accounts',crypto.randomUUID());
+ const credits=(await get('/api/me')).credits, admin={'X-Accept-Identity':'admin'}, other={'X-Accept-Identity':'other'};
+ const before=await get('/api/admin/runs/'+first,admin);
+ check((await fetch('/api/runs/'+first,{method:'DELETE',headers:other})).status===404,'cross-user delete');
+ await history(true);await wait(150);const row=document.querySelector('[data-run="'+first+'"]')?.parentElement;check(row,'row missing');
+ window.confirm=text=>{window.deletePrompt=text;return false};row.querySelector('.session-delete').click();await wait(150);check(document.querySelector('[data-run="'+first+'"]'),'cancel removed row');check(window.deletePrompt.includes('Delete this question session?') && window.deletePrompt.includes('how many accounts'),'confirmation did not identify session');
+ window.confirm=()=>true;row.querySelector('.session-delete').click();for(let n=0;n<100&&document.querySelector('[data-run="'+first+'"]');n++)await wait(30);check(!document.querySelector('[data-run="'+first+'"]'),'delete did not remove');
+ check((await fetch('/api/runs/'+first,{method:'DELETE'})).status===204,'repeat');
+ for(const suffix of ['', '/result','/evidence','/usage'])check((await fetch('/api/runs/'+first+suffix)).status===404,'deleted owner '+suffix);
+ const retry=await fetch('/api/runs',{method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({engine:'baseline',target:'financial',question:'how many accounts',profile:'fixture'})});check(retry.status===409,'key replay');
+ const after=await get('/api/admin/runs/'+first,admin);check(JSON.stringify(before.usage)===JSON.stringify(after.usage),'usage changed');check(JSON.stringify(before.cost)===JSON.stringify(after.cost),'cost changed');check(JSON.stringify(before.execution_evidence)===JSON.stringify(after.execution_evidence),'evidence changed');check((await get('/api/me')).credits===credits,'credits changed');
+ await openRun(second,'how many accounts','baseline');await history(true);await wait(150);let secondRow=document.querySelector('[data-run="'+second+'"]')?.parentElement;check(secondRow,'second missing');secondRow.querySelector('.session-delete').click();for(let n=0;n<100&&!document.querySelector('#result').hidden;n++)await wait(30);check(document.querySelector('#result').hidden&&!document.querySelector('#compose').hidden,'active selection not cleared');
+ return {first,second,cancel:true,crossUser404:true,delete204:true,repeated204:true,directOwner404:true,replay409:true,adminEvidenceUsageCostPreserved:true,creditsPreserved:true,selectedDeletion:true};
+ })()`);
+ await call('Page.reload',{ignoreCache:true});
+ const reload=await ev(`(async()=>{const wait=ms=>new Promise(r=>setTimeout(r,ms));for(let n=0;n<150&&!document.querySelector('#sessions .session');n++)await wait(30);const ids=[...document.querySelectorAll('#sessions .session')].map(x=>x.dataset.run);const r=await fetch('/api/runs/${result.first}');return !ids.includes('${result.first}') && !ids.includes('${result.second}') && r.status===404})()`);
+ if(!reload)throw Error('deleted sessions reappeared after reload');
+ console.log('PASS UX-20 integrated: confirmation, isolation, accounting and reload');ws.close();
+})().catch(e=>{console.error(e);process.exit(1)});
