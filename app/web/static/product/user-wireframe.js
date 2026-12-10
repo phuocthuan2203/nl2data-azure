@@ -44,10 +44,54 @@ async function refresh() {
 
 let historyNext = 0, historyLoading = false, historyGeneration = 0;
 const historySeen = new Set();
+let historyTimer, historyPolling = false, historyCursor = 0;
+const activeSession = status => ['QUEUED', 'PROCESSING', 'WAITING'].includes(status);
+function syncSession(id, status) {
+  const session = [...document.querySelectorAll('#sessions .session')].find(node => node.dataset.run === id);
+  if (!session || !status) return;
+  // A late background response must not undo a terminal state.
+  if (!activeSession(session.dataset.status) && activeSession(status)) return;
+  session.dataset.status = status;
+  session.querySelector('span').textContent = `${session.dataset.engine} · ${status}`;
+  const remove = session.parentElement.querySelector('.session-delete');
+  remove.disabled = !['COMPLETED', 'FAILED'].includes(status);
+  remove.title = remove.disabled ? 'Active sessions cannot be deleted' : 'Delete session';
+}
+function scheduleHistoryPoll() {
+  if (historyTimer || historyPolling || document.hidden || me?.status !== 'ACTIVE') return;
+  if (!document.querySelector('#sessions .session[data-status="QUEUED"], #sessions .session[data-status="PROCESSING"], #sessions .session[data-status="WAITING"]')) return;
+  historyTimer = setTimeout(pollHistory, 5000);
+}
+async function pollHistory() {
+  historyTimer = null;
+  if (document.hidden || me?.status !== 'ACTIVE') return;
+  historyPolling = true;
+  const sessions = [...document.querySelectorAll('#sessions .session')].filter(node => activeSession(node.dataset.status));
+  // Bound background traffic even when a user has many sessions waiting for clarification.
+  const count = Math.min(sessions.length, 5), start = sessions.length ? historyCursor % sessions.length : 0;
+  const batch = Array.from({length: count}, (_, i) => sessions[(start + i) % sessions.length]);
+  historyCursor = start + count;
+  await Promise.all(batch.map(async session => {
+    const id = session.dataset.run;
+    if (id === selected && !$('result').hidden && session.dataset.status !== 'WAITING') return;
+    try {
+      const r = await api(`/api/runs/${encodeURIComponent(id)}`);
+      if (!session.isConnected || (id === selected && !$('result').hidden && session.dataset.status !== 'WAITING')) return;
+      const previous = session.dataset.status;
+      syncSession(id, r.status);
+      if (id === selected && !$('result').hidden && previous === 'WAITING' && r.status !== previous)
+        await openRun(id, session.querySelector('strong').textContent, session.dataset.engine);
+    } catch {} // Retry transient failures on the next bounded poll.
+  }));
+  historyPolling = false;
+  scheduleHistoryPoll();
+}
 function sessionRow(item) {
   const row = el('div', null, 'session-row');
   const open = button('', () => openRun(item.run_id, item.question, item.engine), 'session');
   open.dataset.run = item.run_id;
+  open.dataset.status = item.status;
+  open.dataset.engine = item.engine;
   open.classList.toggle('active', selected === item.run_id);
   open.setAttribute('aria-pressed', String(selected === item.run_id));
   open.title = item.question;
@@ -100,6 +144,7 @@ async function history(reset = false) {
       historySeen.add(item.run_id);
       target.append(sessionRow(item));
     }
+    scheduleHistoryPoll();
     historyNext = page.next_offset === offset ? null : page.next_offset;
     loaded = true;
     if (!historySeen.size && historyNext == null) target.append(el('p', 'No sessions yet.', 'hint'));
@@ -239,9 +284,8 @@ async function openRun(id, question, engine) {
       const outcomeLabels = {ANSWERED: 'Answered', NEEDS_CLARIFICATION: 'Needs clarification', REFUSED: 'Refused', FAILED: 'Failed'};
       const outcome = outcomeLabels[r.outcome_category] || (r.status === 'WAITING' ? 'Needs clarification' : r.status === 'FAILED' ? 'Failed' : r.terminal_action === 'REFUSE' ? 'Refused' : r.terminal_action === 'ANSWER' ? 'Answered' : r.status);
       currentRun = r;
-      const session = [...document.querySelectorAll('#sessions .session')].find(node => node.dataset.run === id);
-      const remove = session?.parentElement?.querySelector('.session-delete');
-      if (remove) { remove.disabled = !['COMPLETED', 'FAILED'].includes(r.status); remove.title = remove.disabled ? 'Active sessions cannot be deleted' : 'Delete session'; }
+      syncSession(id, r.status);
+      scheduleHistoryPoll();
       $('result-status').replaceChildren(el('span', outcome, 'status'));
       content.replaceChildren();
       if (r.status === 'WAITING') {
@@ -296,6 +340,7 @@ async function openRun(id, question, engine) {
         content.append(sectionTitle('Answer'), el('p', safeAnswer || 'Answer unavailable. See the result table for details.'));
         if (r.response?.delivered_result_id) {
           const result = (await api(`/api/runs/${ id }/result`)).result;
+          if (selected !== id || $('result').hidden) return;
           const head = sectionTitle('Results');
           content.append(head, resultPages(result, head));
         }
@@ -343,8 +388,6 @@ $('question-form').onsubmit = async event => {
       body: payload
     });
     pending = null;
-    await openRun(r.run_id, question, engine);
-    await refresh();
     if (!historySeen.has(r.run_id)) {
       const list = $('sessions'), before = list.scrollHeight, top = list.scrollTop;
       const empty = [...list.children].find(node => node.textContent === 'No sessions yet.'); if (empty) empty.remove();
@@ -352,6 +395,9 @@ $('question-form').onsubmit = async event => {
       historySeen.add(r.run_id); list.prepend(entry);
       if (top > 0) list.scrollTop = top + list.scrollHeight - before;
     }
+    scheduleHistoryPoll();
+    await openRun(r.run_id, question, engine);
+    await refresh();
   } catch (e) {
     showError(e);
   } finally {
@@ -363,7 +409,7 @@ $('new-question').onclick = () => {
   refresh().then(compose).then(() => $('question').focus()).catch(showError);
 };
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) refresh().catch(showError);
+  if (!document.hidden) refresh().then(scheduleHistoryPoll).catch(showError);
 });
 $('sidebar-toggle').onclick = () => {
   const open = $('sidebar').classList.toggle('open');
