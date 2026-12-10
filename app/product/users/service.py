@@ -16,7 +16,7 @@ from app.product.schema import AuditEvent, Settings, User
 class UserService:
     def __init__(self, engine: AsyncEngine, allowed_new_emails=None, auto_approved_email=None):
         self.allowed_new_emails = allowed_new_emails
-        self.auto_approved_email = auto_approved_email
+        self.auto_approved_emails = frozenset(email.strip() for email in (auto_approved_email or '').split(',') if email.strip())
         self.sessions = async_sessionmaker(engine, expire_on_commit=False)
 
     async def resolve(self, identity: VerifiedIdentity, display_name: str | None = None) -> Principal:
@@ -41,13 +41,20 @@ class UserService:
                 id=uuid4(), provider=identity.provider, subject=identity.subject,
                 email=identity.email if identity.email_verified else None,
                 role=Role.USER.value,
-                status=(AccountStatus.ACTIVE.value if self.auto_approved_email and identity.email == self.auto_approved_email
+                status=(AccountStatus.ACTIVE.value if identity.email in self.auto_approved_emails
                         else AccountStatus.PENDING.value), credits=initial_credits,
                 initial_credit_grant=initial_credits,
                 created_at=datetime.now(UTC),
             ).on_conflict_do_nothing(index_elements=[User.provider, User.subject]))
             user = await session.scalar(select(User).where(
                 User.provider == identity.provider, User.subject == identity.subject).with_for_update())
+            if (existing is not None and user.role == Role.USER.value
+                    and user.status == AccountStatus.PENDING.value and identity.email in self.auto_approved_emails):
+                revoked = await session.scalar(select(AuditEvent.id).where(
+                    AuditEvent.subject_id == user.id, AuditEvent.action == 'admin.user.update',
+                    AuditEvent.details['status']['after'].astext == AccountStatus.PENDING.value).limit(1))
+                if revoked is None:
+                    user.status = AccountStatus.ACTIVE.value
             if identity.email_verified:
                 user.email = identity.email
             if display_name:

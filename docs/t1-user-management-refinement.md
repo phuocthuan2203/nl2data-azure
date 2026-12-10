@@ -2,7 +2,7 @@
 
 ## T0: cấu hình và migration
 
-Sau khi tích hợp, cấu hình deployment `NL2DATA_AUTO_APPROVED_GOOGLE_EMAIL=tranthienthanh@qnu.edu.vn`. Giá trị không nằm trong application source. Chỉ identity Google có email_verified và email khớp chính xác mới được tạo USER/ACTIVE; identity khác vẫn USER/PENDING. Áp dụng cấu hình khi tạo account lần đầu; account đã tồn tại không đổi status, role hoặc credits qua login. Nếu giảng viên đã có account PENDING, ADMIN cần duyệt qua endpoint hiện có. DISABLED hoặc REMOVED không được login lại để tự khôi phục. Bootstrap ADMIN vẫn độc lập và chỉ chạy một lần.
+Cấu hình `NL2DATA_AUTO_APPROVED_GOOGLE_EMAIL` nhận một hoặc nhiều email phân cách bằng dấu phẩy, so khớp chính xác với email Google đã xác minh. Account mới được tạo USER/ACTIVE; USER/PENDING hiện hữu được chuyển ACTIVE khi đăng nhập, trừ khi audit ghi nhận Admin đã chuyển về PENDING. DISABLED và REMOVED không tự khôi phục. Role và credits không đổi khi đăng nhập; identity khác vẫn theo quy trình duyệt thông thường. Bootstrap ADMIN vẫn độc lập và chỉ chạy một lần.
 
 Backup product database trước migration `0080_concurrent_run_limit`, nối sau `0070_user_approval`; default 5 giữ hành vi cũ. Không thay đổi Azure hay production trong assignment này. Chạy migration và deploy theo quy trình T0; image cũ không cần cấu hình limit mới, nhưng các thay đổi limit chỉ được enforcement bởi runtime mới. Research runtime không dùng cấu hình Product.
 

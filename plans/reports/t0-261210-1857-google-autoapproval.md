@@ -1,0 +1,11 @@
+# T0 — Google auto-approval
+
+Ngày 10/12/2026: `NL2DATA_AUTO_APPROVED_GOOGLE_EMAIL` hỗ trợ danh sách email phân cách bằng dấu phẩy và giữ tương thích giá trị đơn. Production cấu hình `tranthienthanh@qnu.edu.vn,nguyenphuocthuan.work@gmail.com`. Identity Google phải có email đã xác minh và khớp chính xác. USER/PENDING được kích hoạt khi đăng nhập nếu không có audit Admin chuyển về PENDING; DISABLED và REMOVED không được khôi phục. Không thay role hay credits khi login.
+
+Kiểm thử PostgreSQL disposable và identity: 4 passed; bao gồm hai enrollment mới, PENDING, email khác, email chưa xác minh, DISABLED, REMOVED, PENDING bị thu hồi, login lặp và cấu hình một email. Lần đầu fixture thất bại do thứ tự flush foreign key, đã sửa fixture và chạy lại trên database disposable mới. Ruff và `git diff --check` đạt. Không chạy inference hoặc toàn bộ Product QA.
+
+Image `sha256:ebb59c736594c2448a944d1653878cbc1c0e1c314e9895c3ab08e82c2d681f91`; revision `nl2data-product--autoapproval20261210` Healthy, 100% traffic. Revision rollback tương thích schema là `nl2data-product--sidebard87e4d3`, digest `sha256:85375ef994368ad8f1435d0aebbc103021e50862f18355725c85f917ff56202d`. Azure tự kích hoạt lại revision cũ trong rollout; đã deactivate để tránh tranh advisory lock. Không migration. Đối chiếu toàn bộ biến môi trường container: chỉ thay danh sách email. Firewall đối chiếu 161 IP đạt; HTTPS `/` 200, `/api/me` 401 và Google redirect 302.
+
+Admission đã tạm đóng có audit sau backup và drain, rồi mở lại sau backup thứ hai và kiểm tra health. Cấu hình 30 initial credits, lifetime 300 và hai engine giữ nguyên; schema `0090_session_soft_delete`, 15 runs, một USER/PENDING. Backup archive trước đóng và trước mở nằm trong `/tmp/nl2data-product-before-autoapproval-20261210.dump` và `/tmp/nl2data-product-before-autoapproval-reopen-20261210.dump`, đã kiểm danh mục, chưa restore thử. Không sửa status tài khoản thử; owner cần đăng xuất rồi đăng nhập lại bằng Google để xác minh thực tế.
+
+Kiểm tra chỉ đọc không tìm thấy user có email lưu bằng email thử được chỉ định; USER/PENDING hiện có một email khác. Vì liên kết theo Google subject, chưa thể kết luận identity khi owner đăng nhập; không sửa dữ liệu hoặc giả định tài khoản PENDING đó là tài khoản thử.
