@@ -172,3 +172,9 @@ Rollback dự kiến: giữ app nội bộ hoặc ngừng revision mới; chỉ 
 - Admission phải đóng tới khi xác nhận quyền dữ liệu, chặn lộ bản ghi, giới hạn chi phí cho đăng ký công khai, runtime identity và graph đúng projection. Chưa cấu hình Easy Auth, domain hoặc production pricing; không chạy `initial_settings` vì script bật admission.
 
 - Image đăng ký học thuật commit `67d601027b7e56d1b3af804c39385c464fb517af` đã publish tại `azureexperimente72.azurecr.io/nl2data-product`, manifest digest `sha256:347ef1676632310ca8ad7ef5220543bd8f680a84e349de060ebddb85ed19ea27`. Image chưa deploy; xóa theo quy trình teardown được owner phê duyệt.
+
+### Phát hiện Azure Container Apps Express 10/12/2026
+
+- `azure-experiment-env` trả `environmentMode=Express`. Lệnh tạo `nl2data-product` bằng Key Vault reference bị Azure từ chối `ExpressKeyVaultSecretsNotSupported`; kiểm tra sau đó không thấy Container App được tạo.
+- Theo tài liệu Microsoft, Express không hỗ trợ Easy Auth, Key Vault references hoặc custom domain với TLS. Cần environment Container Apps workload profiles Consumption phù hợp để đáp ứng contract; đã hỏi owner về `nl2data-product-env`, chưa tạo khi chưa được phê duyệt. Không bật ingress hoặc bỏ qua xác thực.
+- Product settings hiện chưa có row; truy vấn chỉ đọc xác nhận không có row bật admission. Image ACR giữ nguyên digest đã xác minh. DNS chính xác chỉ lấy từ Azure sau khi có app và hostname.
