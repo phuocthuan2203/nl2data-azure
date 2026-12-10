@@ -8,6 +8,7 @@ COPY app ./app
 COPY migrations ./migrations
 COPY prompts ./prompts
 COPY data/financial/schema/schema.sql ./data/financial/schema/schema.sql
+COPY tools/financial/public/schema.sql ./tools/financial/public/schema.sql
 RUN .venv/bin/python -c "import tiktoken; tiktoken.encoding_for_model('gpt-4.1-mini')" \
     && useradd --system --uid 10001 --home-dir /nonexistent appuser
 USER 10001

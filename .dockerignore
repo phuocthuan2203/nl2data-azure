@@ -21,3 +21,7 @@ migrations/**/__pycache__/
 !data/financial/schema/
 !data/financial/schema/schema.sql
 app/web/static/product/product.js
+!tools/
+!tools/financial/
+!tools/financial/public/
+!tools/financial/public/schema.sql
