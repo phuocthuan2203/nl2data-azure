@@ -1,8 +1,8 @@
 # T0 — Approval: bàn giao và trình tự release
 
-Commit code cho T2: `dd0465dc5fdf86ad778bc5b33c7aa5150ec8cea9`, gồm T1 `44ce267` và T3 `15b0e85` trên base parity. Không deploy, sửa database hay grant production trong assignment này. Trạng thái production trước release theo handoff là revision aggregate-only `0000009`, digest `sha256:180174ed22b637e133bc29f09edd925e5a1d731b6b67ae19fee176c65ff567c0`; phải đọc lại trước release.
+Commit code cho T2: `13ca9886f3126ff82c938ce198c3d229db42e7cc`, gồm T1 `44ce267` và T3 `15b0e85` trên base parity. Không deploy, sửa database hay grant production trong assignment này. Trạng thái production trước release theo handoff là revision aggregate-only `0000009`, digest `sha256:180174ed22b637e133bc29f09edd925e5a1d731b6b67ae19fee176c65ff567c0`; phải đọc lại trước release.
 
-T0 bổ sung chặn `/api/runs/{id}/evidence` cho PENDING sau kiểm tra ownership, vì projection còn có metadata kết quả. Phiên của user khác vẫn 404; phiên của chính PENDING trả 403; khi ACTIVE evidence hoạt động lại. UI vô hiệu hóa trace cho PENDING. Đây là giới hạn chặt hơn bàn giao T1 gốc; danh sách history, credit và workspace vẫn dùng được. Admission và clarification kiểm tra status persisted trong transaction; approve/revoke không xóa credit/history. Không đổi engine Research, UX, phép tính usage/time, pricing hay identity.
+T0 bổ sung chặn `/api/runs/{id}/evidence` cho PENDING sau kiểm tra ownership, vì projection còn có metadata kết quả. Phiên của user khác vẫn 404; phiên của chính PENDING trả 403; khi ACTIVE evidence hoạt động lại. UI vô hiệu hóa trace và xóa nội dung kết quả đang hiển thị khi làm mới trạng thái PENDING; không thể thu hồi thông tin đã được giao trước đó. Đây là giới hạn chặt hơn bàn giao T1 gốc; danh sách history, credit và workspace vẫn dùng được. Admission và clarification kiểm tra status persisted trong transaction; approve/revoke không xóa credit/history. Không đổi engine Research, UX, phép tính usage/time, pricing hay identity.
 
 ## Thực hiện sau khi T2 PASS và các điều kiện release được phê duyệt
 
