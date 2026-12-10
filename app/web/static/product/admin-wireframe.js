@@ -34,6 +34,25 @@ async function allPages(path) {
 function observed(name, item) {
   return item?.observed_at ? `${ name } · ${ item.status } · observed ${ item.observed_at }` : `${ name } · no observation recorded`;
 }
+function statusClass(status) {
+  switch ((status || '').toLowerCase()) {
+    case 'success': case 'healthy': case 'complete': return 'status';
+    case 'failure': case 'failed': case 'error': return 'status error';
+    case 'partial': case 'warning': return 'status warn';
+    default: return 'status neutral';
+  }
+}
+async function applicationHealth() {
+  try {
+    const response = await fetch('/healthz', {cache: 'no-store', signal: AbortSignal.timeout(5000)});
+    const observed_at = new Date().toISOString();
+    if (response.status === 503) return {status: 'Failure', observed_at};
+    if (response.ok && (await response.json()).status === 'ready') return {status: 'Success', observed_at};
+  } catch (_) {
+    // An unreachable or invalid health endpoint is not evidence of readiness.
+  }
+  return {status: 'Unavailable', observed_at: null};
+}
 async function overview() {
   const d = await api('/api/admin/overview'), host = $('overview'), metrics = host.querySelectorAll('.metric strong'), small = host.querySelectorAll('.metric small');
   write(metrics[0], d.questions);
@@ -57,7 +76,7 @@ async function overview() {
   const health = host.querySelectorAll('.cols .panel')[1];
   const rows = health.querySelectorAll('.row');
   const deps = [
-    null,
+    await applicationHealth(),
     d.dependency_health.sql,
     d.dependency_health.chat
   ];
@@ -69,13 +88,21 @@ async function overview() {
       'Chat'
     ][i], item));
     write(r.querySelector('.status'), item?.status || 'Unknown');
-    r.querySelector('.status').className = 'status neutral';
+    r.querySelector('.status').className = statusClass(item?.status);
   });
   const attention = host.querySelectorAll(':scope > .panel .row');
   if (attention[0])
     write(attention[0].querySelector('small'), `${ d.outcomes.failed ?? 0 } failed runs`);
-  if (attention[1])
-    write(attention[1].querySelector('small'), `Cost completeness: ${ d.cost.completeness }`);
+  if (attention[1]) {
+    const completeness = d.cost.completeness;
+    const badge = attention[1].querySelector('.status');
+    write(attention[1].querySelector('small'), completeness === 'partial'
+      ? 'Runs may be unfinished or lack usage or pricing; review run evidence.'
+      : completeness === 'complete' ? 'Recorded usage and pricing are complete.'
+      : 'Cost is unavailable; review run evidence and pricing.');
+    write(badge, completeness === 'unknown' ? 'Unavailable' : completeness === 'partial' ? 'Partial' : 'Complete');
+    badge.className = statusClass(completeness);
+  }
 }
 async function loadUsers() {
   usersData = await allPages('/api/admin/users');
