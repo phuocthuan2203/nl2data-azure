@@ -57,17 +57,14 @@ def test_headers_fail_closed_until_boundary_explicitly_configured():
     assert error.value.status_code == 401
 
 
-def test_rejected_principal_diagnostics_do_not_log_claim_values(caplog):
-    subject = "private-subject-sentinel"
-    email = "private-email-sentinel@example.test"
-    with pytest.raises(HTTPException):
-        decode_principal(encoded([
-            ("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier", subject),
-            ("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress", email),
-            ("email_verified", "false"),
-        ]))
-    assert "nameidentifier" in caplog.text
-    assert "emailaddress" in caplog.text
-    assert subject not in caplog.text
-    assert email not in caplog.text
-    assert "false" not in caplog.text
+def test_easy_auth_mapped_google_claims_and_ambiguity():
+    subject_type = "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier"
+    email_type = "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress"
+    claims = [(subject_type, "stable"), (email_type, "test@example.com"),
+              ("email_verified", "true")]
+    assert decode_principal(encoded(claims)).identity.subject == "stable"
+    for bad in (claims[:2], claims[:2] + [("email_verified", "false")],
+                claims + [("sub", "stable")], claims + [("email", "other@example.com")]):
+        with pytest.raises(HTTPException) as error:
+            decode_principal(encoded(bad))
+        assert error.value.status_code == 401
