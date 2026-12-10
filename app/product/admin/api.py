@@ -24,6 +24,7 @@ class UserChange(Input):
     status: Literal["ACTIVE", "DISABLED", "REMOVED"] | None = None
     credits: int | None = Field(default=None, ge=0, strict=True)
     credit_delta: int | None = Field(default=None, strict=True)
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class SettingsChange(Input):
@@ -98,6 +99,16 @@ async def change_user(user_id: UUID, body: UserChange, actor: A, svc: S):
     return await svc.change_user(actor, user_id, **body.model_dump())
 
 
+@router.get("/api/admin/users/{user_id}/credit-activity")
+async def user_credit_activity(user_id: UUID, actor: A, svc: S):
+    return await svc.credit_activity(actor, user_id)
+
+
+@router.get("/api/me/credit-activity")
+async def my_credit_activity(principal: P, svc: S):
+    return await svc.credit_activity(principal, principal.user_id, owner_only=True)
+
+
 @router.get("/api/admin/settings")
 async def settings(actor: A, svc: S):
     return await svc.settings(actor)
@@ -133,10 +144,11 @@ async def add_price(body: PriceInput, actor: A, svc: S):
 async def runs(actor: A, svc: S, limit: int = Query(50, ge=1, le=200),
                offset: int = Query(0, ge=0), user_id: UUID | None = None,
                engine: str | None = None, status: Literal["QUEUED", "PROCESSING", "WAITING", "COMPLETED", "FAILED"] | None = None,
+               search: str | None = Query(None, max_length=200),
                start: AwareDatetime | None = None, end: AwareDatetime | None = None,
                outcome: Literal["answer", "refused", "failed"] | None = None):
     return await svc.runs(actor, limit=limit, offset=offset, user_id=user_id, engine=engine,
-                          status=status, outcome=outcome, start=start, end=end)
+                          status=status, outcome=outcome, start=start, end=end, search=search)
 
 
 @router.get("/api/admin/runs/{run_id}")
@@ -155,7 +167,7 @@ async def overview(actor: A, svc: S, start: AwareDatetime | None = None, end: Aw
 async def own_usage(run_id: UUID, principal: P, svc: S):
     result = await svc.run_detail(principal, run_id, owner_only=True)
     return monetary_response({"run_id": str(run_id), "usage": result["usage"], "durations": result["durations"],
-                              "cost": result["cost"]})
+                              "cost": result["cost"], "attempts": result["attempts"]})
 
 
 @router.get("/api/admin/costs")

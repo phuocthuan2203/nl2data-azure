@@ -35,7 +35,7 @@ async def account_fragment(
     service=Depends(get_user_service),
 ):
     account = await service.me(principal)
-    account["display_name"] = profile.display_name
+    account["display_name"] = profile.display_name or account.get("display_name")
     return templates.TemplateResponse(
         request=request, name="account.html", context={"account": account}
     )
@@ -45,7 +45,6 @@ async def account_fragment(
 async def product_asset(asset: str):
     if asset not in {
         "product.css",
-        "product.js",
         "wireframe-common.js",
         "login-wireframe.js",
         "user-wireframe.js",

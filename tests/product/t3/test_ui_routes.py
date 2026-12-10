@@ -23,6 +23,8 @@ def test_ui_shell_and_allowlisted_assets():
         assert "/api/runs" in user_script.text
         assert "/api/admin/overview" in admin_script.text
         assert client.get("/product-assets/other.js").status_code == 404
+        assert client.get("/product-assets/product.js").status_code == 404
+        assert "X-T3-Local-Review" not in client.get("/product-assets/wireframe-common.js").text
 
 
 def test_account_fragment_requires_identity_and_escapes_values():

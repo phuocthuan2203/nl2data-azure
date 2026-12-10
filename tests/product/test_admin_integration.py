@@ -3,7 +3,7 @@ import asyncio
 import os
 from datetime import UTC, datetime
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI, Header, HTTPException
@@ -16,6 +16,7 @@ from app.persistence.store import Store
 from app.product.composition import configure_product
 from app.product.contracts import VerifiedIdentity
 from app.product.identity.easy_auth import IdentityProfile, get_identity
+from app.product.users.service import UserService
 
 URL = os.environ.get('T0_ADMIN_DATABASE_URL')
 pytestmark = pytest.mark.skipif(not URL, reason='isolated product admin PostgreSQL required')
@@ -62,7 +63,7 @@ def test_admin_http_settings_and_cost():
                       'other': 'other@example.test'}
             if x_test_identity not in emails:
                 raise HTTPException(401, 'Identity required')
-            return IdentityProfile(VerifiedIdentity('google', x_test_identity, emails[x_test_identity], True), None)
+            return IdentityProfile(VerifiedIdentity('google', x_test_identity, emails[x_test_identity], True), x_test_identity.title())
         app.dependency_overrides[get_identity] = identity
         admin, user, other = ({'X-Test-Identity': value} for value in ('admin', 'user', 'other'))
         async def wait(client, rid, status):
@@ -75,16 +76,31 @@ def test_admin_http_settings_and_cost():
         try:
             async with AsyncClient(transport=ASGITransport(app=app), base_url='https://test', headers={'Origin': 'https://test'}) as c:
                 admin_me = (await c.get('/api/me', headers=admin)).json()
-                assert admin_me['role'] == 'ADMIN'
+                assert admin_me['role'] == 'ADMIN' and admin_me['destination'] == '/product/admin'
                 cfg = {'admission_enabled': True, 'initial_credits': 7, 'enabled_engines': ['fixture']}
                 assert (await c.patch('/api/admin/settings', headers=admin, json=cfg)).status_code == 200
                 settings = (await c.get('/api/admin/settings', headers=admin)).json()
                 assert all(settings[k] == v for k, v in cfg.items()) and settings['effective_runtime_verified']
                 me = (await c.get('/api/me', headers=user)).json()
-                assert me['credits'] == 7
+                assert me['credits'] == 7 and me['display_name'] == 'User'
+                assert me['destination'] == '/product/user'
+                restricted = UserService(db, frozenset({'allowed@example.test'}))
+                with pytest.raises(HTTPException) as denied:
+                    await restricted.resolve(VerifiedIdentity('google', str(uuid4()), 'unapproved@example.test', True))
+                assert denied.value.status_code == 403
+                assert (await restricted.resolve(VerifiedIdentity('google', 'user', 'u@example.test', True))).user_id == UUID(me['id'])
+                restricted_app = FastAPI()
+                configure_product(restricted_app, manager, db, browser_origin='https://test',
+                                  allowed_new_emails=frozenset({'allowed@example.test'}))
+                restricted_app.dependency_overrides[get_identity] = lambda: IdentityProfile(
+                    VerifiedIdentity('google', 'not-registered', 'unknown@example.test', True), None)
+                async with AsyncClient(transport=ASGITransport(app=restricted_app), base_url='https://test') as restricted_client:
+                    assert (await restricted_client.get('/api/me')).status_code == 403
                 assert (await c.get('/api/admin/users', headers=user)).status_code == 403
                 assert (await c.patch('/api/admin/users/' + admin_me['id'], headers=admin, json={'role': 'USER'})).status_code == 409
-                assert (await c.get('/api/admin/users', headers=admin)).json()['total'] == 2
+                listing = (await c.get('/api/admin/users', headers=admin)).json()
+                assert listing['total'] == 2
+                assert any(item['display_name'] == 'User' for item in listing['items'])
                 for kind in ('chat', 'embedding'):
                     price = {'provider': 'azure', 'model': kind, 'deployment': kind, 'category': kind,
                              'currency': 'USD', 'billing_unit_tokens': 1000, 'input_rate': '2',
@@ -105,6 +121,9 @@ def test_admin_http_settings_and_cost():
                 usage = (await c.get(f'/api/runs/{rid}/usage', headers=user)).json()
                 assert usage['usage']['chat_attempts'] == 4 and usage['usage']['embedding_attempts'] == 1
                 assert usage['usage']['retries'] == 1 and usage['usage']['failed_attempts'] == 1
+                assert len(usage['attempts']) == 5
+                assert sum(Decimal(a['cost']['known_subtotal_usd']) for a in usage['attempts']) == Decimal('1.08')
+                assert usage['usage']['by_category']['chat']['input_tokens'] == 400
                 assert usage['cost']['completeness'] == 'complete'
                 assert Decimal(usage['cost']['known_subtotal_usd']) == Decimal('1.08')
                 assert (await c.get(f'/api/runs/{rid}/usage', headers=other)).status_code == 404
@@ -114,11 +133,19 @@ def test_admin_http_settings_and_cost():
                 assert overview['questions'] == 1 and Decimal(overview['cost']['known_subtotal_usd']) == Decimal('1.08')
                 assert (await c.get('/api/admin/usage', headers=admin)).status_code == 200
                 assert (await c.get('/api/admin/costs?group_by=category', headers=admin)).status_code == 200
-                assert (await c.get('/api/admin/runs?outcome=refused', headers=admin)).json()['total'] == 1
+                listed = (await c.get('/api/admin/runs?outcome=refused&search=hi', headers=admin)).json()
+                assert listed['total'] == 1 and listed['items'][0]['question'] == 'hi'
+                assert listed['items'][0]['user_display_name'] == 'User'
+                assert overview['usage']['by_category']['chat']['input_tokens'] == 400
+                assert settings['configuration_source'] == 'persisted'
                 target = '/api/admin/users/' + me['id']
-                assert (await c.patch(target, headers=admin, json={'credit_delta': 3})).json()['credits'] == 9
+                assert (await c.patch(target, headers=admin, json={'credit_delta': 3, 'reason': 'owner grant'})).json()['credits'] == 9
                 assert (await c.patch(target, headers=admin, json={'credits': 3})).json()['credits'] == 3
                 assert (await c.patch(target, headers=admin, json={'credit_delta': -1})).json()['credits'] == 2
+                activity = (await c.get(target + '/credit-activity', headers=admin)).json()['items']
+                assert any(event['reason'] == 'owner grant' for event in activity)
+                assert any(event['kind'] == 'admission' and event['delta'] == -1 for event in activity)
+                assert (await c.get('/api/me/credit-activity', headers=user)).status_code == 200
                 assert (await c.patch(target, headers=admin, json={'role': 'ADMIN'})).json()['role'] == 'ADMIN'
                 assert (await c.patch(target, headers=admin, json={'status': 'DISABLED'})).status_code == 200
                 assert (await c.get('/api/me', headers=user)).status_code == 403

@@ -20,6 +20,7 @@ from app.persistence.schema import Run, Span, UsageRow
 from app.persistence.store import Store
 from app.product.admin.cost import estimate_run
 from app.product.admin.initial_prices import INITIAL_PRICES, install_initial_prices
+from app.product.admin.initial_settings import initialize_settings
 from app.product.admin.service import AdminService
 from app.product.contracts import AccountStatus, Principal, Role
 from app.product.schema import Admission, Settings, User
@@ -47,6 +48,14 @@ def test_install_and_estimate():
             await session.flush()
             session.add(Settings(id=1, admission_enabled=True, bootstrap_user_id=uid))
         try:
+            assert await initialize_settings(db, uid)
+            assert not await initialize_settings(db, uid)
+            settings_service = AdminService(db, {'baseline', 'proposed'})
+            configured = await settings_service.settings(principal)
+            assert configured['initial_credits'] == 30 and configured['enabled_engines'] == ['baseline', 'proposed']
+            await settings_service.change_settings(principal, admission_enabled=False)
+            assert not await initialize_settings(db, uid)
+            assert not (await settings_service.settings(principal))['admission_enabled']
             cli_env = os.environ.copy()
             cli_env['NL2DATA_APP_DATABASE_URL'] = URL
             result = subprocess.run([sys.executable, '-m', 'app.product.admin.initial_prices',

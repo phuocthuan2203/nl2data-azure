@@ -71,8 +71,9 @@ def _failure(status, code, message, stage='execute', result=None):
 
 
 class PostgresSqlExecutor:
-    def __init__(self, config: ExecutorConfig):
+    def __init__(self, config: ExecutorConfig, *, credential=None):
         self.config = config
+        self.credential = credential
 
     async def execute(self, request):
         if not math.isfinite(request.timeout_seconds):
@@ -94,7 +95,11 @@ class PostgresSqlExecutor:
             return _failure(ExecutionStatus.SAFETY_REJECTED, 'invalid_sql', str(exc), 'validate')
         timeout_ms = max(1, math.floor(min(request.timeout_seconds, self.config.max_timeout_seconds) * 1000))
         try:
-            async with await psycopg.AsyncConnection.connect(self.config.conninfo, autocommit=True) as conn:
+            connect_options = {"autocommit": True}
+            if self.credential is not None:
+                from app.product.postgres_identity import POSTGRES_SCOPE
+                connect_options["password"] = (await self.credential.get_token(POSTGRES_SCOPE)).token
+            async with await psycopg.AsyncConnection.connect(self.config.conninfo, **connect_options) as conn:
                 async with conn.transaction():
                     await conn.execute('SET TRANSACTION READ ONLY')
                     await conn.execute("SELECT set_config('statement_timeout', %s, true)", (str(timeout_ms),))

@@ -76,12 +76,18 @@ def test_production_never_uses_development_identity(monkeypatch):
     monkeypatch.setenv('NL2DATA_PRODUCT_IDENTITY_BOUNDARY', 'easy-auth-private-ingress')
     monkeypatch.setenv('NL2DATA_PRODUCT_ORIGIN', 'https://product.example')
     monkeypatch.setenv('NL2DATA_PRODUCT_DEV_DATABASE_URL', 'unused')
-    monkeypatch.setenv('NL2DATA_APP_DATABASE_URL', 'postgresql+psycopg://fixture@127.0.0.1/fixture')
-    monkeypatch.setenv('NL2DATA_FINANCIAL_CONNINFO', 'dbname=fixture')
+    monkeypatch.setenv('AZURE_CLIENT_ID', '00000000-0000-0000-0000-000000000001')
+    monkeypatch.setenv('NL2DATA_APP_DATABASE_URL', 'postgresql+psycopg://fixture@127.0.0.1/fixture?sslmode=verify-full')
+    monkeypatch.setenv('NL2DATA_FINANCIAL_CONNINFO', 'host=localhost user=fixture dbname=financial sslmode=verify-full')
     monkeypatch.setenv('AZURE_OPENAI_ENDPOINT', 'https://fixture.invalid')
-    monkeypatch.setenv('NL2DATA_SEARCH_MODE', 'schema-only')
-    monkeypatch.setenv('NL2DATA_GRAPH_MODE', 'disabled')
+    monkeypatch.setenv('NL2DATA_SEARCH_MODE', 'hybrid')
+    monkeypatch.setenv('NL2DATA_GRAPH_MODE', 'cosmos')
+    monkeypatch.setenv('AZURE_SEARCH_ENDPOINT', 'https://fixture.invalid')
+    monkeypatch.setenv('AZURE_SEARCH_INDEX', 'fixture')
+    monkeypatch.setenv('NL2DATA_GREMLIN_CLIENT_FACTORY', 'app.integrations.gremlin.client:create_client')
     monkeypatch.setattr(main, 'AzureCliCredential', lambda: SimpleNamespace())
+    monkeypatch.setattr(main, 'ManagedIdentityCredential', lambda **kwargs: SimpleNamespace())
+    monkeypatch.setattr(main, 'SyncManagedIdentityCredential', lambda **kwargs: SimpleNamespace())
     monkeypatch.setattr(main, 'azure_client', lambda *args: SimpleNamespace())
     ui = APIRouter()
     @ui.get("/")
@@ -95,3 +101,15 @@ def test_production_never_uses_development_identity(monkeypatch):
             assert (await client.get('/api/me', headers={'X-Dev-Identity': 'admin'})).status_code == 401
             assert (await client.post('/runs', headers={'Origin': 'https://product.example'})).status_code == 404
     asyncio.run(run())
+
+
+def test_product_rejects_fixture_graph_and_schema_only(monkeypatch):
+    from app.main import create_app
+    monkeypatch.setenv('NL2DATA_RUNTIME_MODE', 'product')
+    monkeypatch.setenv('NL2DATA_PRODUCT_IDENTITY_BOUNDARY', 'easy-auth-private-ingress')
+    monkeypatch.setenv('NL2DATA_PRODUCT_ORIGIN', 'https://product.example')
+    for mode, graph in [('schema-only', 'disabled'), ('hybrid', 'fixture')]:
+        monkeypatch.setenv('NL2DATA_SEARCH_MODE', mode)
+        monkeypatch.setenv('NL2DATA_GRAPH_MODE', graph)
+        with pytest.raises(ValueError, match='requires hybrid Search and Cosmos'):
+            create_app()

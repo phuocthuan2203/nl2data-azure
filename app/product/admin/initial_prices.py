@@ -73,11 +73,22 @@ async def install_initial_prices(engine, actor_id: UUID) -> int:
 
 
 async def _run(actor_id):
+    from azure.identity import ManagedIdentityCredential
+    from app.product.postgres_identity import configure_postgres_identity, validate_product_database_config
+
+    credential = None
     engine = create_async_engine(os.environ['NL2DATA_APP_DATABASE_URL'])
+    if os.environ.get('NL2DATA_RUNTIME_MODE') == 'product':
+        validate_product_database_config(os.environ['NL2DATA_APP_DATABASE_URL'],
+                                         os.environ['NL2DATA_FINANCIAL_CONNINFO'])
+        credential = ManagedIdentityCredential(client_id=os.environ['AZURE_CLIENT_ID'])
+        configure_postgres_identity(engine, credential)
     try:
         print(f'Initialized {await install_initial_prices(engine, actor_id)} approved price records')
     finally:
         await engine.dispose()
+        if credential is not None:
+            credential.close()
 
 
 def main():

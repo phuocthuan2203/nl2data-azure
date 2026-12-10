@@ -1,0 +1,92 @@
+# Template only: replace every REPLACE_ value after deployment gates are cleared.
+# Initial ingress remains internal until Easy Auth and the custom domain are verified.
+location: koreacentral
+identity:
+  type: UserAssigned
+  userAssignedIdentities:
+    REPLACE_MANAGED_IDENTITY_RESOURCE_ID: {}
+properties:
+  managedEnvironmentId: REPLACE_CONTAINER_APPS_ENVIRONMENT_RESOURCE_ID
+  configuration:
+    activeRevisionsMode: Single
+    ingress:
+      external: false
+      targetPort: 8080
+      allowInsecure: false
+    registries:
+      - server: azureexperimente72.azurecr.io
+        identity: REPLACE_MANAGED_IDENTITY_RESOURCE_ID
+    secrets:
+      - name: google-client-id
+        keyVaultUrl: https://kv-nl2data-618cba7a.vault.azure.net/secrets/nl2data-google-client-id
+        identity: REPLACE_MANAGED_IDENTITY_RESOURCE_ID
+      - name: google-client-secret
+        keyVaultUrl: https://kv-nl2data-618cba7a.vault.azure.net/secrets/nl2data-google-client-secret
+        identity: REPLACE_MANAGED_IDENTITY_RESOURCE_ID
+      - name: gremlin-key
+        keyVaultUrl: REPLACE_GREMLIN_KEY_VAULT_SECRET_URL
+        identity: REPLACE_MANAGED_IDENTITY_RESOURCE_ID
+  template:
+    scale:
+      minReplicas: 1
+      maxReplicas: 1
+    containers:
+      - name: nl2data
+        image: REPLACE_IMMUTABLE_ACR_IMAGE
+        resources:
+          cpu: 0.5
+          memory: 1Gi
+        env:
+          - name: NL2DATA_RUNTIME_MODE
+            value: product
+          # Keep startup fail-closed until Easy Auth ingress is verified.
+          - name: NL2DATA_PRODUCT_IDENTITY_BOUNDARY
+            value: REPLACE_ONLY_AFTER_EASY_AUTH_IS_VERIFIED
+          - name: NL2DATA_PRODUCT_ORIGIN
+            value: https://nl2data.thuannp6.me
+          - name: NL2DATA_APP_DATABASE_URL
+            value: REPLACE_PASSWORDLESS_POSTGRES_URL_WITH_VERIFY_FULL
+          - name: NL2DATA_FINANCIAL_CONNINFO
+            value: REPLACE_PASSWORDLESS_FINANCIAL_CONNINFO_WITH_VERIFY_FULL
+          - name: NL2DATA_SEARCH_MODE
+            value: hybrid
+          - name: NL2DATA_GRAPH_MODE
+            value: cosmos
+          - name: NL2DATA_GREMLIN_CLIENT_FACTORY
+            value: app.integrations.gremlin.client:create_client
+          - name: COSMOS_GREMLIN_ACCOUNT
+            value: azure-experiment-gremlin
+          - name: COSMOS_GREMLIN_DATABASE
+            value: nl2data
+          - name: COSMOS_GREMLIN_GRAPH
+            value: nl2data-financial
+          - name: COSMOS_GREMLIN_KEY
+            secretRef: gremlin-key
+          - name: AZURE_CLIENT_ID
+            value: REPLACE_MANAGED_IDENTITY_CLIENT_ID
+          - name: AZURE_OPENAI_ENDPOINT
+            value: REPLACE_AZURE_OPENAI_ENDPOINT
+          - name: AZURE_SEARCH_ENDPOINT
+            value: https://azure-experiment-search.search.windows.net
+          - name: AZURE_SEARCH_INDEX
+            value: nl2data-financial-r2
+        probes:
+          - type: Startup
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 30
+          - type: Readiness
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 10
+            failureThreshold: 3
+          - type: Liveness
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 30
+            failureThreshold: 3

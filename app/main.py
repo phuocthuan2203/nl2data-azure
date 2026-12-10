@@ -11,8 +11,9 @@ from pathlib import Path
 
 import tiktoken
 from azure.identity import AzureCliCredential as SyncAzureCliCredential
-from azure.identity.aio import AzureCliCredential
-from fastapi import FastAPI
+from azure.identity import ManagedIdentityCredential as SyncManagedIdentityCredential
+from azure.identity.aio import AzureCliCredential, ManagedIdentityCredential
+from fastapi import FastAPI, HTTPException
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.api.routes import api_router
@@ -77,6 +78,8 @@ def create_app(*, product_ui_router=None):
     graph_mode = os.environ.get("NL2DATA_GRAPH_MODE", "disabled")
     if graph_mode not in ("disabled", "fixture", "cosmos"):
         raise ValueError("NL2DATA_GRAPH_MODE must be disabled, fixture or cosmos")
+    if runtime_mode == "product" and (mode != "hybrid" or graph_mode != "cosmos"):
+        raise ValueError("Product requires hybrid Search and Cosmos graph")
     if graph_mode != "disabled" and mode != "hybrid":
         raise ValueError("Graph mode requires hybrid Search")
     graph_client = None
@@ -89,16 +92,29 @@ def create_app(*, product_ui_router=None):
         factory = getattr(importlib.import_module(module), name)
         if not callable(factory):
             raise ValueError("Gremlin client factory must be callable")
+    if runtime_mode == "product":
+        from app.product.postgres_identity import validate_product_database_config
+        validate_product_database_config(os.environ["NL2DATA_APP_DATABASE_URL"],
+                                         os.environ["NL2DATA_FINANCIAL_CONNINFO"])
     db = create_async_engine(
         os.environ["NL2DATA_APP_DATABASE_URL"], pool_timeout=APP_DATABASE_POOL_TIMEOUT,
         connect_args=APP_DATABASE_CONNECT_ARGS,
     )
     store = Store(db)
-    credential = AzureCliCredential()
+    managed_client_id = os.environ.get("AZURE_CLIENT_ID")
+    if runtime_mode == "product" and not managed_client_id:
+        raise ValueError("Product requires a managed identity client ID")
+    credential = (ManagedIdentityCredential(client_id=managed_client_id)
+                  if runtime_mode == "product" else AzureCliCredential())
     client = azure_client(os.environ["AZURE_OPENAI_ENDPOINT"], credential)
-    sync_credential = SyncAzureCliCredential() if mode == "hybrid" else None
+    sync_credential = (SyncManagedIdentityCredential(client_id=managed_client_id)
+                       if runtime_mode == "product" else
+                       SyncAzureCliCredential() if mode == "hybrid" else None)
+    if runtime_mode == "product":
+        from app.product.postgres_identity import configure_postgres_identity
+        configure_postgres_identity(db, sync_credential)
     transport = None
-    if sync_credential:
+    if mode == "hybrid":
         transport = AzureRestTransport(
             os.environ["AZURE_SEARCH_ENDPOINT"], os.environ["AZURE_SEARCH_INDEX"],
             lambda: sync_credential.get_token("https://search.azure.com/.default").token,
@@ -122,7 +138,7 @@ def create_app(*, product_ui_router=None):
 
     schema = Path("data/financial/schema/schema.sql").read_text(encoding="utf-8")
     executor_config = ExecutorConfig(target="financial", conninfo=os.environ["NL2DATA_FINANCIAL_CONNINFO"])
-    executor = PostgresSqlExecutor(executor_config)
+    executor = PostgresSqlExecutor(executor_config, credential=credential if runtime_mode == "product" else None)
     baseline = BaselineEngine(store=store, model_factory=models, retriever_factory=retrieval,
                               executor=executor, schema_by_target={"financial": schema})
     engines = {"baseline": baseline}
@@ -200,10 +216,22 @@ def create_app(*, product_ui_router=None):
 
     app = FastAPI(lifespan=lifespan)
     if runtime_mode == "product":
+        @app.get("/healthz", include_in_schema=False)
+        async def health():
+            if not manager.is_ready():
+                raise HTTPException(503, "Run service unavailable")
+            return {"status": "ready"}
+
+
+        from app.product.auth import BOOTSTRAP_EMAIL
+        from app.product.ui.routes import router as default_product_ui
         from app.product.composition import configure_product
+        allowed_emails = frozenset([BOOTSTRAP_EMAIL, *(email.strip().casefold() for email in
+            os.environ.get("NL2DATA_ALLOWED_GOOGLE_EMAILS", "").split(",") if email.strip())])
 
         configure_product(app, manager, db, browser_origin=product_origin,
-                          easy_auth_boundary_verified=True, ui_router=product_ui_router)
+                          easy_auth_boundary_verified=True, ui_router=product_ui_router or default_product_ui,
+                          allowed_new_emails=allowed_emails)
     else:
         app.include_router(api_router(manager, local_owner))
         app.include_router(web_router(manager, local_owner, engines=list(engines),

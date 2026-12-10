@@ -83,11 +83,11 @@ async function loadUsers() {
 }
 function renderUsers() {
   const search = $('user-search').value.trim().toLowerCase(), filter = $('user-filter').value;
-  const list = usersData.filter(u => (u.email || '').toLowerCase().includes(search) && (filter === 'All statuses' || filter === 'Active' && u.status === 'ACTIVE' || filter === 'Suspended' && u.status === 'DISABLED'));
+  const list = usersData.filter(u => `${u.display_name || ''} ${u.email || ''}`.toLowerCase().includes(search) && (filter === 'All statuses' || filter === 'Active' && u.status === 'ACTIVE' || filter === 'Suspended' && u.status === 'DISABLED'));
   const body = $('user-rows');
   body.replaceChildren();
   for (const u of list) {
-    const tr = el('tr'), name = el('td'), strong = el('strong', 'Unavailable'), email = el('span', u.email, 'label');
+    const tr = el('tr'), name = el('td'), strong = el('strong', u.display_name || 'Unavailable'), email = el('span', u.email, 'label');
     name.append(strong, el('br'), email);
     const role = el('td', u.role), status = el('td'), badge = el('span', u.status, u.status === 'ACTIVE' ? 'status' : 'status warn');
     status.append(badge);
@@ -101,13 +101,22 @@ function renderUsers() {
 function openUser(u) {
   currentUser = u;
   const d = $('user-detail');
-  write(d.querySelector('h2'), 'Unavailable');
+  write(d.querySelector('h2'), u.display_name);
   write(d.querySelector('.section-head p'), u.email);
   write(d.querySelector('.section-head .status'), u.status);
   const fields = d.querySelectorAll('.row strong');
   write(fields[0], u.role);
   write(fields[1], u.status);
   write($('balance'), u.credits);
+  const activity = d.querySelectorAll('.panel')[1];
+  const notice = activity.querySelector('.notice');
+  activity.querySelector('p.muted').textContent = 'Recorded initial grants, admissions and administrator adjustments.';
+  notice.textContent = 'Loading credit activity…';
+  api('/api/admin/users/' + encodeURIComponent(u.id) + '/credit-activity').then(data => {
+    if (currentUser?.id !== u.id) return;
+    notice.textContent = data.items.length ? data.items.map(x => `${x.created_at} · ${x.kind} · ${x.delta > 0 ? '+' : ''}${x.delta}${x.reason ? ' · ' + x.reason : ''}`).join('\n') : 'No recorded activity.';
+    notice.style.whiteSpace = 'pre-wrap';
+  }).catch(() => { notice.textContent = 'Credit activity unavailable.'; });
   $('users-list').hidden = true;
   d.hidden = false;
 }
@@ -125,7 +134,9 @@ $('edit-quota').onclick = () => {
   $('quota-dialog').querySelector('.muted').firstChild.textContent = currentUser.email + ' \xB7 current balance ';
   write($('dialog-balance'), currentUser.credits);
   $('quota-result').textContent = '';
-  $('quota-reason').disabled = true;
+  $('quota-reason').disabled = false;
+  $('quota-reason').value = '';
+  $('quota-reason').nextElementSibling.textContent = 'Recorded with the adjustment.';
   $('quota-dialog').showModal();
 };
 $('quota-mode').onchange = e => {
@@ -144,6 +155,7 @@ $('quota-form').onsubmit = async e => {
     return;
   try {
     const payload = mode === 'set' ? { credits: n } : { credit_delta: mode === 'add' ? n : -n };
+    payload.reason = $('quota-reason').value.trim() || null;
     currentUser = await api('/api/admin/users/' + currentUser.id, {
       method: 'PATCH',
       body: JSON.stringify(payload)
@@ -193,7 +205,7 @@ async function loadRuns() {
 }
 function renderRuns() {
   const q = $('run-search').value.trim().toLowerCase(), filter = $('run-filter').value;
-  const list = runsData.filter(r => String(r.user_id).toLowerCase().includes(q) && (filter === 'All outcomes' || filter === 'Answered' && r.outcome === 'answer' || filter === 'Needs input' && r.status === 'WAITING' || filter === 'Processing' && [
+  const list = runsData.filter(r => `${r.question || ''} ${r.user_id} ${r.user_email || ''} ${r.user_display_name || ''}`.toLowerCase().includes(q) && (filter === 'All outcomes' || filter === 'Answered' && r.outcome === 'answer' || filter === 'Needs input' && r.status === 'WAITING' || filter === 'Processing' && [
     'QUEUED',
     'PROCESSING'
   ].includes(r.status) || filter === 'Refused' && r.outcome === 'refused' || filter === 'Failed' && r.outcome === 'failed'));
@@ -201,10 +213,10 @@ function renderRuns() {
   body.replaceChildren();
   for (const r of list) {
     const tr = el('tr'), first = el('td');
-    first.append(el('strong', 'Unavailable'), el('br'), el('span', r.user_id, 'label'));
+    first.append(el('strong', r.question || 'Unavailable'), el('br'), el('span', r.run_id, 'label'));
     const action = el('td');
     action.append(button('View', () => openRun(r), 'link run-open'));
-    tr.append(first, el('td', r.engine), el('td', r.outcome), el('td', 'Unavailable'), action);
+    tr.append(first, el('td', r.engine), el('td', r.outcome), el('td', r.user_display_name || r.user_email || r.user_id), action);
     body.append(tr);
   }
   $('run-empty').hidden = list.length > 0;
@@ -216,7 +228,7 @@ async function openRun(run) {
   write(d.querySelector('.section-head p'), `Run ${ run.run_id } · ${ run.user_id }`);
   write(d.querySelector('.section-head .status'), run.status);
   const fields = d.querySelectorAll('.row strong');
-  write(fields[0], 'Unavailable');
+  write(fields[0], run.question);
   write(fields[1], run.engine);
   write(fields[2], detail.durations.processing_seconds == null ? null : `${ detail.durations.processing_seconds } s`);
   write(d.querySelector('.notice'), run.error?.message || run.outcome_reason || 'No failure information recorded.');
@@ -254,8 +266,8 @@ async function usage() {
   for (let i = 0; i < rows.length; i++) {
     const type = i === 0 ? 'chat' : 'embedding', cells = rows[i].querySelectorAll('td'), group = groups.items.find(x => x.key === type);
     write(cells[1], i === 0 ? d.usage.chat_invocations : d.usage.embedding_invocations);
-    write(cells[2], null);
-    write(cells[3], null);
+    write(cells[2], d.usage.by_category?.[type]?.input_tokens);
+    write(cells[3], d.usage.by_category?.[type]?.output_tokens);
     write(cells[4], group?.cost.known_subtotal_usd == null ? null : `${ money(group.cost.known_subtotal_usd) } ${ group.cost.currency } · ${ group.cost.completeness }`);
   }
 }
@@ -263,7 +275,7 @@ async function settings() {
   const d = await api('/api/admin/settings'), host = $('settings'), rows = host.querySelectorAll('.row strong');
   write(rows[0], d.initial_credits);
   write(rows[1], d.enabled_engines.join(', ') || 'None');
-  write(rows[2], null);
+  write(rows[2], d.configuration_source);
   write(host.querySelector('.notice'), `Admission ${ d.admission_enabled ? 'enabled' : 'disabled' } · effective runtime ${ d.effective_runtime_verified ? 'verified' : 'unverified' }.`);
   let edit = $('edit-settings');
   if (!edit) {

@@ -1,7 +1,7 @@
 """Transactional administration and read-only run measurements."""
 from dataclasses import asdict
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
@@ -18,7 +18,7 @@ from app.product.schema import Admission, AuditEvent, Settings, User
 
 
 def _user(user):
-    return {"id": str(user.id), "email": user.email, "role": user.role,
+    return {"id": str(user.id), "email": user.email, "display_name": user.display_name, "role": user.role,
             "status": user.status, "credits": user.credits, "created_at": user.created_at}
 
 
@@ -27,13 +27,16 @@ def _audit(session, actor, action, subject=None, details=None):
                            action=action, details=details or {}, created_at=datetime.now(UTC)))
 
 
-def _run(row):
+def _run(row, user=None):
     action = row.terminal_action
     outcome = ("answer" if row.status == "COMPLETED" and action == "ANSWER" else
                "refused" if row.status == "COMPLETED" and action == "REFUSE" else
                "failed" if row.status == "FAILED" else
                "other_completed" if row.status == "COMPLETED" else row.status.lower())
     return {"run_id": str(row.run_id), "user_id": row.owner_id, "status": row.status,
+            "question": row.context.get("original_question"),
+            "user_email": user.email if user else None,
+            "user_display_name": user.display_name if user else None,
             "outcome": outcome, "engine": row.context.get("engine"),
             "created_at": row.created_at, "completed_at": row.completed_at,
             "outcome_reason": row.outcome_reason, "error": row.error}
@@ -82,7 +85,7 @@ class AdminService:
             return _user(user)
 
     async def change_user(self, principal, user_id, *, role=None, status=None,
-                          credits=None, credit_delta=None):
+                          credits=None, credit_delta=None, reason=None):
         if role is not None and role not in ("ADMIN", "USER"):
             raise HTTPException(422, "Invalid role")
         if status is not None and status not in ("ACTIVE", "DISABLED", "REMOVED"):
@@ -114,8 +117,43 @@ class AdminService:
             changes = {key: {"before": old[key], "after": getattr(user, key)}
                        for key in ("role", "status", "credits") if old[key] != getattr(user, key)}
             if changes:
+                if "credits" in changes:
+                    changes["reason"] = reason.strip() if reason and reason.strip() else None
                 _audit(session, principal, "admin.user.update", user.id, changes)
             return _user(user)
+
+    async def credit_activity(self, principal, user_id, *, owner_only=False):
+        from app.product.auth import require_active
+        async with self.sessions() as session:
+            if owner_only:
+                require_active(principal)
+                if principal.user_id != user_id:
+                    raise HTTPException(404, "User not found")
+                current = await session.get(User, user_id)
+                if current is None or current.status != "ACTIVE":
+                    raise HTTPException(403, "Account unavailable")
+            else:
+                await self._actor(session, principal)
+            user = await session.get(User, user_id)
+            if user is None:
+                raise HTTPException(404, "User not found")
+            events = []
+            if user.initial_credit_grant is not None:
+                events.append({"kind": "initial", "delta": user.initial_credit_grant,
+                               "created_at": user.created_at, "reason": None})
+            rows = (await session.scalars(select(Run).join(Admission, Admission.run_id == Run.run_id)
+                                           .where(Admission.user_id == user_id))).all()
+            events.extend({"kind": "admission", "delta": -1, "created_at": row.created_at,
+                           "run_id": str(row.run_id), "reason": None} for row in rows)
+            audits = (await session.scalars(select(AuditEvent).where(AuditEvent.subject_id == user_id,
+                                               AuditEvent.action == "admin.user.update"))).all()
+            for audit in audits:
+                change = audit.details.get("credits")
+                if change:
+                    events.append({"kind": "adjustment", "delta": change["after"] - change["before"],
+                                   "created_at": audit.created_at, "reason": audit.details.get("reason")})
+            events.sort(key=lambda event: event["created_at"], reverse=True)
+            return {"items": events, "initial_grant_known": user.initial_credit_grant is not None}
 
     async def settings(self, principal):
         async with self.sessions() as session:
@@ -126,7 +164,8 @@ class AdminService:
                     "initial_credits": config.initial_credits if config else 30,
                     "enabled_engines": config.enabled_engines if config else [],
                     "supported_engines": sorted(self.supported_engines),
-                    "effective_runtime_verified": self.effective_runtime_verified}
+                    "effective_runtime_verified": self.effective_runtime_verified,
+                    "configuration_source": "persisted" if config else "defaults"}
 
     async def change_settings(self, principal, *, admission_enabled=None, initial_credits=None,
                               enabled_engines=None):
@@ -187,8 +226,10 @@ class AdminService:
                          for value in [getattr(row, key)]}) for row in rows]
 
     @staticmethod
-    def _run_query(*, user_id=None, engine=None, status=None, outcome=None, start=None, end=None):
+    def _run_query(*, user_id=None, engine=None, status=None, outcome=None, start=None, end=None, search=None):
         query = select(Run).where(select(Admission.run_id).where(Admission.run_id == Run.run_id).exists())
+        if search:
+            query = query.where(Run.context["original_question"].as_string().ilike("%" + search + "%"))
         if user_id:
             query = query.where(Run.owner_id == str(user_id))
         if engine:
@@ -214,7 +255,8 @@ class AdminService:
             total = await session.scalar(select(func.count()).select_from(query.subquery()))
             rows = (await session.scalars(query.order_by(Run.created_at.desc(), Run.run_id)
                                           .offset(offset).limit(limit))).all()
-            return {"total": total, "items": [_run(row) for row in rows]}
+            users = {str(u.id): u for u in (await session.scalars(select(User))).all()}
+            return {"total": total, "items": [_run(row, users.get(row.owner_id)) for row in rows]}
 
     async def _measurement(self, session, row, prices):
         span_rows = (await session.scalars(select(Span).where(Span.run_id == row.run_id))).all()
@@ -238,7 +280,30 @@ class AdminService:
         if not complete or not any(s.operation == "model.invoke" for s in spans):
             for key in ("input_tokens", "output_tokens", "cached_tokens"):
                 usage[key] = None
-        return {"run": _run(row), "usage": usage,
+        try:
+            owner = await session.get(User, UUID(row.owner_id))
+        except ValueError:
+            owner = None
+        attempts = []
+        by_id = {span.span_id: span for span in spans if span.operation == "model.invoke"}
+        for attempt in usages:
+            span = by_id.get(attempt.span_id)
+            amount = estimate_run(row.run_id, [span] if span else [], [attempt], prices, evidence_complete=True)
+            attempts.append({"invocation_id": str(attempt.invocation_id), "model": attempt.model,
+                             "deployment": attempt.deployment, "status": attempt.status,
+                             "kind": span.attributes.get("kind") if span else None,
+                             "input_tokens": attempt.input_tokens, "output_tokens": attempt.output_tokens,
+                             "cached_tokens": attempt.cached_tokens, "cost": asdict(amount)})
+        category_usage = {}
+        for kind in ("chat", "embedding"):
+            selected = [span for span in by_id.values() if span.attributes.get("kind") == kind]
+            ids = {span.span_id for span in selected}
+            summary = summarize_usage(selected, [entry for entry in usages if entry.span_id in ids])
+            category_usage[kind] = {"input_tokens": summary.input_tokens if selected else None,
+                                    "output_tokens": summary.output_tokens if selected and kind == "chat" else None,
+                                    "attempts": len([entry for entry in usages if entry.span_id in ids])}
+        usage["by_category"] = category_usage
+        return {"run": _run(row, owner), "usage": usage, "attempts": attempts,
                 "durations": durations.model_dump(mode="json"), "cost": asdict(estimate),
                 "evidence": [{"span_id": str(s.span_id), "operation": s.operation,
                               "component": s.component, "kind": s.attributes.get("kind") if s.operation == "model.invoke" else None, "status": s.status,
@@ -303,6 +368,12 @@ class AdminService:
             counts = {key: sum(item["usage"][key] for item in measurements) for key in usage_fields}
             counts["complete_runs"] = sum(item["usage"]["complete"] for item in measurements)
             counts["total_runs"] = len(measurements)
+            counts["by_category"] = {}
+            for kind in ("chat", "embedding"):
+                counts["by_category"][kind] = {}
+                for key in ("input_tokens", "output_tokens"):
+                    values = [item["usage"]["by_category"][kind][key] for item in measurements]
+                    counts["by_category"][kind][key] = sum(values) if values and all(v is not None for v in values) else None
             tokens = {}
             for key in ("input_tokens", "output_tokens", "cached_tokens"):
                 values = [item["usage"][key] for item in measurements]

@@ -16,13 +16,14 @@ from app.product.users.service import UserService
 def configure_product(app: FastAPI, manager: RunManager, engine: AsyncEngine, *,
                       browser_origin: str, easy_auth_boundary_verified: bool = False,
                       allow_insecure_local_origin: bool = False,
-                      ui_router: APIRouter | None = None) -> None:
+                      ui_router: APIRouter | None = None,
+                      allowed_new_emails: frozenset[str] | None = None) -> None:
     if allow_insecure_local_origin:
         parsed = origin_of(browser_origin, origin_header=True)
         if easy_auth_boundary_verified or parsed is None or parsed[:2] != ("http", "127.0.0.1"):
             raise ValueError("Insecure origin is restricted to local development")
     configure_request_protection(app, browser_origin, require_https=not allow_insecure_local_origin)
-    app.state.product_user_service = UserService(engine)
+    app.state.product_user_service = UserService(engine, allowed_new_emails)
     app.state.product_admin_service = AdminService(engine, manager.engines, effective_runtime_verified=True)
     app.dependency_overrides[admin_api.current_principal] = current_principal
     app.state.product_easy_auth_trusted = easy_auth_boundary_verified is True

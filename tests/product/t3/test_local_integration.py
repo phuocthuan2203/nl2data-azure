@@ -19,8 +19,7 @@ pytestmark = pytest.mark.skipif(not URL, reason="disposable product database req
 
 def test_ui_and_owner_run_lifecycle():
     assert URL.rsplit("/", 1)[-1] == "product_dev_disposable"
-    app = create_dev_app(URL)
-    app.include_router(router)
+    app = create_dev_app(URL, ui_router=router)
     local_identity = app.dependency_overrides[get_identity]
 
     async def identity(x_dev_identity: str = Header(default="")):
@@ -32,7 +31,8 @@ def test_ui_and_owner_run_lifecycle():
 
     app.dependency_overrides[get_identity] = identity
     admin, user, other = ({"X-Dev-Identity": x} for x in ("admin", "user", "cross"))
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1:8098",
+                    headers={"Origin": "http://127.0.0.1:8098"}) as client:
         assert client.get("/", headers=user).status_code == 200
         assert client.get("/product/fragments/account", headers=user).status_code == 200
         assert client.get("/api/admin/users", headers=user).status_code == 403

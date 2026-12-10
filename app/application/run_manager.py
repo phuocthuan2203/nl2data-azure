@@ -185,6 +185,14 @@ class RunManager:
         task.add_done_callback(finished)
         return await asyncio.shield(task)
 
+    def is_ready(self) -> bool:
+        """Report whether the manager can safely accept work."""
+        try:
+            self._ready()
+        except RuntimeError:
+            return False
+        return True
+
     async def admit_persisted(self, operation):
         """Serialize a durable admission and enqueue its newly committed run.
 

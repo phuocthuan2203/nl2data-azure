@@ -122,3 +122,31 @@ app = create_app(product_ui_router=router)
 ```
 
 Hoặc gọi `configure_product(..., browser_origin=..., ui_router=router)` khi composition được xây sẵn. Product API và middleware vẫn được mount cùng router; không mount router nghiên cứu trong product. Để thử bằng fixture, `create_dev_app(database_url, ui_router=router)` dùng origin `http://127.0.0.1:8098`, identity `X-Dev-Identity` chỉ có trong factory dev riêng; không có switch environment nào bật identity này trong `create_app` production. T3 cần đưa UI vào branch tích hợp trước khi dùng import trên; T0 không merge hoặc sửa các file UI chưa hoàn tất.
+
+## Tích hợp product và deployment — trạng thái 10/12/2026
+
+UI T3 được owner chấp nhận đã merge vào nhánh product; `create_app` mount router product mặc định. Admin Runs trả question và user, user có display name, credit activity dựa trên admission/audit, reason được ghi cùng audit, usage tách chat/embedding và owner usage trả cost theo attempt. Initial grant cũ không được suy đoán khi thiếu dữ liệu. `/healthz` phản ánh RunManager sẵn sàng, không phải kiểm tra live Search, graph hay Financial.
+
+Product yêu cầu hybrid Search và Cosmos graph; schema-only, graph fixture và identity synthetic không có đường bật trong product runtime. Login Google mới chỉ tạo user khi email đã verify và có trong `NL2DATA_ALLOWED_GOOGLE_EMAILS`, hoặc là email bootstrap cố định; user đã liên kết trước đó vẫn được xác định bằng subject và role đã lưu. Để owner cho phép một USER sau deployment, thêm email Google đã verify vào allowlist của revision product, sau đó người đó đăng nhập và được cấp role USER; không đổi email bootstrap và không tự cấp ADMIN. Cần kiểm chứng cấu hình Easy Auth, claim `sub`, `email`, `email_verified` và tách admin/user trên Azure trước acceptance.
+
+Product dùng managed identity cho Azure AI, Search và PostgreSQL. `NL2DATA_APP_DATABASE_URL` và `NL2DATA_FINANCIAL_CONNINFO` phải không chứa password và đặt `sslmode=verify-full`; app DB và Financial phải là database riêng, role Financial chỉ đọc, không có quyền ghi hoặc role membership làm vô hiệu hóa safety check. `app.product.migrate --backup-file <đường-dẫn-backup>` yêu cầu backup không rỗng và dùng Entra credential để chạy migration; quyền migration thuộc operator được cấp, không dùng database nghiên cứu. Sau bootstrap, `app.product.admin.initial_settings --actor-id <UUID>` và `app.product.admin.initial_prices --actor-id <UUID>` khởi tạo một lần, có audit; chạy lại không ghi đè cấu hình hiện hữu.
+
+### Inventory và điều kiện còn thiếu
+
+| Tài nguyên | Trạng thái metadata đã kiểm tra |
+|---|---|
+| `azure-experiment-env` | Korea Central, Consumption, Succeeded. |
+| `azureexperimente72` | ACR Basic, admin user disabled; managed identity đã có AcrPull. |
+| `azure-experiment-pg-ea` | East Asia, PostgreSQL 16 B1ms, Entra enabled và password auth disabled; chỉ thấy database hệ thống, chưa có product hoặc Financial. |
+| `azure-experiment-ai` | Hai deployment được duyệt tồn tại, model/version và GlobalStandard khớp cấu hình giá. |
+| `azure-experiment-search` | Free, hai index project `nl2data-financial-v1` và `nl2data-financial-r2`; chưa xác minh readback bằng identity product. |
+| `azure-experiment-gremlin` | Database `nl2data`, graph `nl2data-financial` tồn tại; chưa xác minh readback hoặc secret reference runtime. |
+| `azure-experiment-api-mi` | Có AcrPull, OpenAI User và quyền đọc hai Google secret riêng; chưa có Search Index Data Reader. |
+
+Chưa tạo Container App, database, image ACR hoặc DNS. Trước deployment cần: xác minh credit còn lại và license/privacy Financial; backup và cấp quyền operator Entra để tạo product DB, Financial DB và role read-only; đưa Financial snapshot vào database nghiệp vụ rồi kiểm chứng manifest; thiết lập quyền Search reader được phê duyệt và Key Vault reference hợp lệ cho Gremlin; kiểm chứng Easy Auth và custom domain. [BIRD Mini-Dev](https://huggingface.co/datasets/birdsql/bird_mini_dev/blob/main/README.md) công bố CC BY-SA 4.0 cho dataset card, nhưng điều đó chưa xác minh đầy đủ quyền sử dụng codebook và privacy của Financial. Không mở đăng ký công khai.
+
+`Dockerfile` và `deploy/containerapp.template.yaml` là cấu hình chuẩn bị; template giữ ingress internal, một replica và cố ý fail-closed cho đến khi Easy Auth được xác minh. Chưa được áp dụng hoặc kiểm chứng bởi Azure. Google Easy Auth cần cấu hình riêng; tài liệu [authConfigs](https://learn.microsoft.com/en-us/azure/templates/microsoft.app/containerapps/authconfigs) yêu cầu `clientId` và `clientSecretSettingName`, không ghi giá trị vào Git hoặc báo cáo. DNS record chỉ lấy từ Azure sau khi tạo app và thêm custom domain; không tự suy đoán.
+
+Rollback dự kiến: giữ app nội bộ hoặc ngừng revision mới; chỉ xóa app/revision và product DB được tạo riêng sau khi backup và owner xác nhận không còn dữ liệu cần giữ. Không xóa environment, ACR, PostgreSQL server, Search, Cosmos, AI hoặc resource nghiên cứu dùng chung. Ghi inventory thực tế và dọn các resource deployment riêng trước 10/01/2027.
+
+Ước lượng tham khảo: một replica 0,5 vCPU/1 GiB chạy active liên tục 30 ngày tại Korea Central có compute khoảng 38,88 USD trước free grant, hoặc 33,48 USD nếu toàn bộ free grant còn trống; chưa gồm request, PostgreSQL, storage, ACR, Cosmos, Search, network, logging, thuế và AI. Đây không phải dự toán tổng hay xác nhận còn đủ credit. Rate tham khảo từ [Azure Retail Prices API](https://prices.azure.com/api/retail/prices), cách tính free grant từ [Container Apps billing](https://learn.microsoft.com/azure/container-apps/billing).

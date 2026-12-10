@@ -16,6 +16,8 @@ class User(Base):
     provider: Mapped[str] = mapped_column(String, nullable=False)
     subject: Mapped[str] = mapped_column(String, nullable=False)
     email: Mapped[str | None] = mapped_column(String)
+    display_name: Mapped[str | None] = mapped_column(String(200))
+    initial_credit_grant: Mapped[int | None] = mapped_column(Integer)
     role: Mapped[str] = mapped_column(String, nullable=False)
     status: Mapped[str] = mapped_column(String, nullable=False)
     credits: Mapped[int] = mapped_column(Integer, nullable=False)

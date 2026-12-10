@@ -263,7 +263,8 @@ async function trace() {
         item.input_tokens,
         item.output_tokens,
         item.duration_ms,
-        null
+        (() => { const c = (u.attempts || []).find(a => a.invocation_id === item.invocation_id)?.cost;
+          return c?.known_subtotal_usd == null ? null : `${money(c.known_subtotal_usd)} · ${c.completeness}`; })()
       ]) {
       const td = doc.createElement('td');
       td.textContent = val(v);

@@ -22,8 +22,6 @@ async function api(path, options = {}) {
       ...options.headers || {}
     }
   });
-  if (response.headers.get('X-T3-Local-Review') === 'synthetic' && $('synthetic-review'))
-    $('synthetic-review').hidden = false;
   if (!response.ok) {
     let detail;
     try {
