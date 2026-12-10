@@ -229,13 +229,15 @@ def test_five_concurrent_independent_runs():
         principal = await UserService(db).resolve(
             VerifiedIdentity('google', str(uuid4()), 'five@example.test', True))
         started = set()
-        all_started, release = asyncio.Event(), asyncio.Event()
+        all_started, sixth_started, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
         class Engine:
             async def start(self, context):
                 assert not context.interactions
                 started.add(context.run_id)
                 if len(started) == 5:
                     all_started.set()
+                if len(started) == 6:
+                    sixth_started.set()
                 await release.wait()
                 return EngineResult(run_id=context.run_id, status=RunStatus.COMPLETED,
                                     action=Action.REFUSE, response=ResponseContent(message='No'))
@@ -251,7 +253,12 @@ def test_five_concurrent_independent_runs():
             views = await asyncio.gather(*(service.admit(principal, request, f'five-{i}') for i in range(5)))
             await asyncio.wait_for(all_started.wait(), 5)
             assert len({view.run_id for view in views}) == len(started) == 5
-            assert (await UserService(db).me(principal))['credits'] == 25
+            sixth = await service.admit(principal, request, 'sixth')
+            await asyncio.sleep(0)
+            assert sixth.run_id not in started and not sixth_started.is_set()
+            assert (await UserService(db).me(principal))['credits'] == 24
+            release.set()
+            await asyncio.wait_for(sixth_started.wait(), 5)
         finally:
             release.set()
             await manager.close()
