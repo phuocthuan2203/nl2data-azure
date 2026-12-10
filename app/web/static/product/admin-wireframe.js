@@ -240,7 +240,9 @@ async function openRun(run) {
   currentRun = detail;
   const d = $('run-detail');
   write(d.querySelector('.section-head p'), `Run ${ run.run_id } · ${ run.user_id }`);
-  write(d.querySelector('.section-head .status'), run.status);
+  const badge = d.querySelector('.section-head .status');
+  write(badge, run.status);
+  badge.className = run.status === 'FAILED' ? 'status error' : run.outcome === 'refused' || run.status === 'WAITING' ? 'status warn' : run.status === 'COMPLETED' ? 'status' : 'status neutral';
   const fields = d.querySelectorAll('.row strong');
   write(fields[0], run.question);
   write(fields[1], run.engine);

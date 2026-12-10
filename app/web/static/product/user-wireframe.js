@@ -44,6 +44,44 @@ async function refresh() {
 
 let historyNext = 0, historyLoading = false, historyGeneration = 0;
 const historySeen = new Set();
+function sessionRow(item) {
+  const row = el('div', null, 'session-row');
+  const open = button('', () => openRun(item.run_id, item.question, item.engine), 'session');
+  open.dataset.run = item.run_id;
+  open.classList.toggle('active', selected === item.run_id);
+  open.setAttribute('aria-pressed', String(selected === item.run_id));
+  open.title = item.question;
+  open.append(el('strong', item.question), el('span', `${item.engine} · ${item.status}`));
+  const remove = button('', async () => {
+    if (!confirm(`Delete this question session?\n\n${item.question}`)) return;
+    const response = await fetch(`/api/runs/${encodeURIComponent(item.run_id)}`, {method: 'DELETE', credentials: 'same-origin'});
+    if (!response.ok) {
+      let message = `Could not delete session (${response.status}).`;
+      try { const payload = await response.json(); if (typeof payload.detail === 'string') message = payload.detail; } catch {}
+      throw new Error(message);
+    }
+    const list = $('sessions'), top = list.scrollTop;
+    const nextFocus = row.nextElementSibling?.querySelector('.session') || row.previousElementSibling?.querySelector('.session') || $('new-question');
+    historyGeneration++;
+    if (historyNext != null) historyNext = Math.max(0, historyNext - 1);
+    historySeen.delete(item.run_id);
+    row.remove(); list.scrollTop = top;
+    if (!historySeen.size && historyNext == null) list.append(el('p', 'No sessions yet.', 'hint'));
+    if (selected === item.run_id) { selected = null; currentRun = null; await compose(); $('question').focus({preventScroll: true}); }
+    else nextFocus.focus({preventScroll: true});
+    if (!historyLoading && historyNext != null && list.scrollHeight - list.scrollTop - list.clientHeight < 100) history();
+  }, 'session-delete');
+  remove.setAttribute('aria-label', `Delete session: ${item.question}`);
+  remove.title = 'Delete session';
+  remove.disabled = !['COMPLETED', 'FAILED'].includes(item.status);
+  if (remove.disabled) remove.title = 'Active sessions cannot be deleted';
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v6m4-6v6');
+  path.setAttribute('fill', 'none'); path.setAttribute('stroke', 'currentColor'); path.setAttribute('stroke-width', '1.7'); path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round');
+  icon.append(path); remove.append(icon); row.append(open, remove); return row;
+}
 async function history(reset = false) {
   const target = $('sessions');
   if (historyLoading) return;
@@ -55,18 +93,12 @@ async function history(reset = false) {
   const status = el('p', 'Loading sessions…', 'hint'); status.setAttribute('role', 'status'); target.append(status);
   try {
     const page = await api(`/api/runs?limit=20&offset=${offset}`);
-    if (generation !== historyGeneration) return;
     status.remove();
+    if (generation !== historyGeneration) return;
     for (const item of page.items) {
       if (historySeen.has(item.run_id)) continue;
       historySeen.add(item.run_id);
-      const b = button('', () => openRun(item.run_id, item.question, item.engine), 'session');
-      b.dataset.run = item.run_id;
-      b.classList.toggle('active', selected === item.run_id);
-      b.setAttribute('aria-pressed', String(selected === item.run_id));
-      b.title = item.question;
-      b.append(el('strong', item.question), el('span', `${ item.engine } · ${ item.status }`));
-      target.append(b);
+      target.append(sessionRow(item));
     }
     historyNext = page.next_offset === offset ? null : page.next_offset;
     loaded = true;
@@ -77,7 +109,7 @@ async function history(reset = false) {
     status.append(retry);
   } finally {
     historyLoading = false;
-    if (loaded && historyNext != null && target.clientHeight > 0 && target.scrollHeight <= target.clientHeight) queueMicrotask(() => history());
+    if ((loaded || generation !== historyGeneration) && historyNext != null && target.clientHeight > 0 && target.scrollHeight - target.scrollTop - target.clientHeight < 100) queueMicrotask(() => history());
   }
 }
 $('sessions').addEventListener('scroll', () => {
@@ -207,6 +239,9 @@ async function openRun(id, question, engine) {
       const outcomeLabels = {ANSWERED: 'Answered', NEEDS_CLARIFICATION: 'Needs clarification', REFUSED: 'Refused', FAILED: 'Failed'};
       const outcome = outcomeLabels[r.outcome_category] || (r.status === 'WAITING' ? 'Needs clarification' : r.status === 'FAILED' ? 'Failed' : r.terminal_action === 'REFUSE' ? 'Refused' : r.terminal_action === 'ANSWER' ? 'Answered' : r.status);
       currentRun = r;
+      const session = [...document.querySelectorAll('#sessions .session')].find(node => node.dataset.run === id);
+      const remove = session?.parentElement?.querySelector('.session-delete');
+      if (remove) { remove.disabled = !['COMPLETED', 'FAILED'].includes(r.status); remove.title = remove.disabled ? 'Active sessions cannot be deleted' : 'Delete session'; }
       $('result-status').replaceChildren(el('span', outcome, 'status'));
       content.replaceChildren();
       if (r.status === 'WAITING') {
@@ -313,16 +348,14 @@ $('question-form').onsubmit = async event => {
     if (!historySeen.has(r.run_id)) {
       const list = $('sessions'), before = list.scrollHeight, top = list.scrollTop;
       const empty = [...list.children].find(node => node.textContent === 'No sessions yet.'); if (empty) empty.remove();
-      const entry = button('', () => openRun(r.run_id, question, engine), 'session active');
-      entry.dataset.run = r.run_id; entry.title = question; entry.setAttribute('aria-pressed', 'true');
-      entry.append(el('strong', question), el('span', `${engine} · ${r.status || 'QUEUED'}`));
+      const entry = sessionRow({run_id: r.run_id, question, engine, status: r.status || 'QUEUED'});
       historySeen.add(r.run_id); list.prepend(entry);
       if (top > 0) list.scrollTop = top + list.scrollHeight - before;
     }
   } catch (e) {
     showError(e);
   } finally {
-    submit.disabled = false;
+    updateApproval();
   }
 };
 $('new-question').onclick = () => {

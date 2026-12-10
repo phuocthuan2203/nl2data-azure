@@ -1,0 +1,33 @@
+// Browser UI tests use a synthetic soft-delete API; backend enforcement is tested separately.
+const assert=require('node:assert/strict');
+(async()=>{
+ await fetch('http://127.0.0.1:19321/test/history?count=30');
+ const pages=await(await fetch('http://127.0.0.1:19225/json')).json(),w=new WebSocket(pages.find(p=>p.type==='page').webSocketDebuggerUrl);await new Promise(r=>w.onopen=r);
+ let id=0, accept=false, dialogs=0;const pending=new Map();
+ w.onmessage=e=>{const v=JSON.parse(e.data);if(v.method==='Page.javascriptDialogOpening'){dialogs++;w.send(JSON.stringify({id:++id,method:'Page.handleJavaScriptDialog',params:{accept}}));return}if(pending.has(v.id)){pending.get(v.id)(v);pending.delete(v.id)}};
+ const call=(method,params={})=>new Promise(r=>{pending.set(++id,r);w.send(JSON.stringify({id,method,params}))});
+ const js=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.result.exceptionDetails)throw Error(r.result.exceptionDetails.text);return r.result.result.value};
+ const check=async(expression,label)=>{for(let i=0;i<40;i++){if(await js(expression))return;await new Promise(r=>setTimeout(r,100))}assert.fail(label)};
+ await call('Page.enable');await call('Emulation.clearDeviceMetricsOverride');const token=Date.now();await call('Page.navigate',{url:`http://127.0.0.1:19321/product/user?delete-test=${token}`});
+ await check(`location.search.includes('${token}') && document.querySelectorAll('#sessions .session').length===20`,'initial 20 records');
+ await check("document.querySelector('[data-run=\"2\"]').parentElement.querySelector('.session-delete').disabled",'running deletion disabled');
+ await js("document.querySelector('[data-run=\"1\"]').parentElement.querySelector('.session-delete').focus()");
+ await check("getComputedStyle(document.querySelector('[data-run=\"1\"]').parentElement.querySelector('.session-delete')).opacity==='1'",'focus reveals accessible delete');
+ accept=false;await js("document.querySelector('[data-run=\"1\"]').parentElement.querySelector('.session-delete').click()");
+ assert.equal(dialogs,1);await check("!!document.querySelector('[data-run=\"1\"]')",'cancel keeps session');
+ await fetch('http://127.0.0.1:19321/test/delete-failure?id=3');accept=true;
+ await js("document.querySelector('[data-run=\"3\"]').parentElement.querySelector('.session-delete').click()");
+ await check("!!document.querySelector('[data-run=\"3\"]') && !document.querySelector('#error-status').hidden",'failure keeps session and shows error');
+ await js("document.querySelector('#sessions').scrollTop=100; window.preDeleteScroll=document.querySelector('#sessions').scrollTop; document.querySelector('[data-run=\"0\"]').parentElement.querySelector('.session-delete').click()");
+ await check("!document.querySelector('[data-run=\"0\"]')",'delete inactive session');
+ await check("Math.abs(document.querySelector('#sessions').scrollTop-window.preDeleteScroll)<3",'scroll position preserved');
+ await js("(()=>{const s=document.querySelector('#sessions');s.scrollTop=s.scrollHeight;s.dispatchEvent(new Event('scroll'))})()");
+ await check("document.querySelectorAll('#sessions .session').length===29 && !!document.querySelector('[data-run=\"29\"]') && !!document.querySelector('[data-run=\"20\"]')",'pagination after deletion');
+ await js("document.querySelector('[data-run=\"1\"]').click()");
+ await check("!document.querySelector('#result').hidden && document.querySelector('#result-question').textContent.includes('Session 1 ')",'open session');
+ await js("document.querySelector('[data-run=\"1\"]').parentElement.querySelector('.session-delete').click()");
+ await check("document.querySelector('#result').hidden && !document.querySelector('#compose').hidden && !document.querySelector('[data-run=\"1\"]')",'delete selected navigates to new question');
+ await call('Page.reload');await new Promise(r=>setTimeout(r,300));
+ await check("!document.querySelector('[data-run=\"0\"]') && !document.querySelector('[data-run=\"1\"]') && document.querySelector('#sessions .session')",'soft deletion persists after reload');
+ console.log('PASS: cancel, failure, inactive and selected deletion, pending guard, keyboard focus, scroll, pagination and reload (synthetic API)');w.close();
+})().catch(e=>{console.error(e);process.exit(1)});

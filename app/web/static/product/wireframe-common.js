@@ -230,12 +230,17 @@ async function renderExecutionTrace(e, u, currentRun, frame, isCurrent = () => t
     empty.textContent = 'Timeline evidence is unavailable for this run.';
     timeline.append(empty);
   }
+  const architecture = Array.isArray(e.architecture?.components) ? e.architecture.components : null;
+  const componentById = new Map((architecture || []).map(item => [item.id, item]));
+  const primaryIds = new Set(architecture ? architecture.map(item => item.id) : entries.filter(item =>
+    ['baseline', 'proposed.workflow', 'retrieval', 'graph_retrieval', 'sql.execute'].includes(item.operation) ||
+    (item.operation === 'model.invoke' && ['Interpreter', 'Planner', 'Validator'].includes(item.component))).map(item => item.id));
   const selectedKnowledge = new Set(entries.flatMap(entry => (entry.events || []).flatMap(event => event.data?.selected_ids || [])));
   const nodes = new Map();
   for (const item of entries) {
     const step = doc.createElement('div'); step.className = 'step'; step.dataset.spanId = item.id;
     const head = doc.createElement('div'); head.className = 'step-head';
-    const name = doc.createElement('span'); name.className = 'op'; name.textContent = item.component || 'Recorded operation';
+    const name = doc.createElement('span'); name.className = 'op'; name.textContent = item.operation === 'model.invoke' && item.component === 'Model invocation' && item.model_purpose ? item.model_purpose : item.component || 'Recorded operation';
     const duration = doc.createElement('span'); duration.className = 'duration';
     duration.textContent = `${item.status || 'Unavailable'} · ${readableDuration(item.duration_ms)}`;
     head.append(name, duration); step.append(head);
@@ -254,18 +259,24 @@ async function renderExecutionTrace(e, u, currentRun, frame, isCurrent = () => t
     add('Started', item.started_at || 'Unavailable');
     add('Ended', item.ended_at || 'Unavailable');
     add('Model purpose', item.model_purpose || 'Unavailable');
-    const input = item.input_summary, output = item.output_summary;
-    if (item.operation === 'product.model_summary') {
+    const component = componentById.get(item.id);
+    const children = entries.filter(entry => entry.parent_id === item.id && entry.operation === 'product.model_summary');
+    const modelSummary = children.length === 1 ? children[0] : null;
+    const input = component?.input_summary || item.input_summary || modelSummary?.input_summary;
+    const output = component?.output_summary || item.output_summary || modelSummary?.output_summary;
+    if (item.operation === 'product.model_summary' || modelSummary || input?.fields || input?.question || input?.sql || output?.decision || output?.status || output?.sql) {
       const inputParts = [];
       if (input?.question) inputParts.push(`Question: ${input.question}`);
       if (input?.intent) inputParts.push(`Intent: ${input.intent}`);
       if (input?.knowledge_needs?.length) inputParts.push(`Knowledge needs: ${input.knowledge_needs.join(', ')}`);
-      if (input?.sql) inputParts.push(`Validation SQL: ${input.sql}`);
+      if (input?.sql) inputParts.push(`SQL: ${input.sql}`);
       if (input?.execution_status) inputParts.push(`Execution status: ${input.execution_status}`);
       if (input?.knowledge_ids?.length) inputParts.push(`Knowledge: ${input.knowledge_ids.join(', ')}`);
       if (input?.fields?.length) inputParts.push(`Recorded fields: ${input.fields.join(', ')}`);
       const outputParts = [];
       if (output?.decision) outputParts.push(`Decision: ${output.decision}`);
+      if (output?.status) outputParts.push(`Status: ${output.status}`);
+      if (output?.row_count != null) outputParts.push(`Rows: ${output.row_count}`);
       if (output?.intent) outputParts.push(`Intent: ${output.intent}`);
       if (output?.knowledge_needs?.length) outputParts.push(`Knowledge needs: ${output.knowledge_needs.join(', ')}`);
       if (output?.sql) outputParts.push(`Public SQL: ${output.sql}`);
@@ -276,6 +287,13 @@ async function renderExecutionTrace(e, u, currentRun, frame, isCurrent = () => t
     } else {
       add('Input', input?.query_count != null ? `${input.query_count} recorded queries` : 'Unavailable');
       add('Output', output?.retrieved_count != null ? `${output.retrieved_count} knowledge IDs retrieved` : output?.selected_count != null ? `${output.selected_count} knowledge IDs selected` : 'Unavailable');
+    }
+    if (children.length > 1) for (const child of children) {
+      const inputSummary = child.input_summary || {}, outputSummary = child.output_summary || {};
+      const inputText = [inputSummary.question, inputSummary.intent, (inputSummary.knowledge_ids || []).join(', '), inputSummary.sql].filter(Boolean).join(' · ');
+      const outputText = [outputSummary.decision, outputSummary.intent, outputSummary.sql].filter(Boolean).join(' · ');
+      add(`Recorded model input #${child.sequence ?? '—'}`, inputText || 'Unavailable');
+      add(`Recorded model output #${child.sequence ?? '—'}`, outputText || 'Unavailable');
     }
     for (const attempt of (e.usage || []).filter(usage => usage.span_id === item.id)) {
       add('Model attempt', [attempt.purpose || 'Purpose unavailable', attempt.model || 'Model unavailable', attempt.status || 'Status unavailable'].join(' · '));
@@ -321,7 +339,77 @@ async function renderExecutionTrace(e, u, currentRun, frame, isCurrent = () => t
     detail.append(body); step.append(detail);
     nodes.set(item.id, step);
   }
-  for (const item of entries) timeline.append(nodes.get(item.id));
+  const placed = new Set();
+  const byId = new Map(entries.map(entry => [entry.id, entry]));
+  const ownerOf = item => {
+    let parent = item.parent_id; const visited = new Set([item.id]);
+    while (parent && !visited.has(parent)) {
+      if (primaryIds.has(parent)) return parent;
+      visited.add(parent); parent = byId.get(parent)?.parent_id;
+    }
+    return null;
+  };
+  const technical = (owner, child) => {
+    let details = owner.querySelector(':scope > .technical-details');
+    if (!details) {
+      details = doc.createElement('details'); details.className = 'technical-details';
+      const label = doc.createElement('summary'); label.textContent = 'Technical details';
+      details.append(label); owner.append(details);
+    }
+    details.append(nodes.get(child.id)); placed.add(child.id);
+  };
+  const markers = [];
+  for (const item of entries) for (const event of item.events || []) {
+    const attempt = event.data?.attempt;
+    if (!(event.kind === 'correction' || event.kind === 'attempt' && Number(attempt) > 1)) continue;
+    const at = Date.parse(event.occurred_at);
+    if (!Number.isFinite(at)) continue;
+    const marker = doc.createElement('div'); marker.className = 'step iteration-marker';
+    const title = doc.createElement('span'); title.className = 'op';
+    title.textContent = `${event.kind === 'correction' ? 'Correction' : 'Retry'}${attempt != null ? ' · iteration ' + attempt : ''}`;
+    const meta = doc.createElement('div'); meta.className = 'step-meta';
+    meta.textContent = `Recorded by ${item.component || 'operation'} · ${event.occurred_at}`;
+    marker.append(title, meta); markers.push({at, marker});
+  }
+  markers.sort((a, b) => a.at - b.at);
+  let markerIndex = 0, previousPrimary = null, retrievalGroup = null;
+  for (const item of entries) {
+    if (!primaryIds.has(item.id)) continue;
+    const started = Date.parse(item.started_at);
+    let interrupted = false;
+    if (Number.isFinite(started)) while (markerIndex < markers.length && markers[markerIndex].at < started) {
+      timeline.append(markers[markerIndex++].marker); interrupted = true;
+    }
+    const retrieval = entry => entry && ['retrieval', 'graph_retrieval'].includes(entry.operation);
+    const sibling = !interrupted && retrieval(item) && retrieval(previousPrimary) && item.parent_id &&
+      item.parent_id === previousPrimary.parent_id && primaryIds.has(item.parent_id);
+    const child = !interrupted && retrieval(item) && retrieval(previousPrimary) && item.parent_id === previousPrimary.id;
+    if (sibling || child) {
+      const owner = child ? nodes.get(previousPrimary.id) : retrievalGroup || nodes.get(previousPrimary.id);
+      let related = owner.querySelector(':scope > .related-retrieval');
+      if (!related) {
+        related = doc.createElement('details'); related.className = 'related-retrieval';
+        const label = doc.createElement('summary'); label.textContent = 'Related retrieval operations';
+        related.append(label); owner.append(related);
+      }
+      related.append(nodes.get(item.id)); retrievalGroup = owner;
+    } else {
+      timeline.append(nodes.get(item.id)); retrievalGroup = retrieval(item) ? nodes.get(item.id) : null;
+    }
+    placed.add(item.id); previousPrimary = item;
+    for (const child of entries) {
+      if (primaryIds.has(child.id) || placed.has(child.id)) continue;
+      if (ownerOf(child) === item.id) technical(nodes.get(item.id), child);
+    }
+  }
+  while (markerIndex < markers.length) timeline.append(markers[markerIndex++].marker);
+  const remaining = entries.filter(item => !placed.has(item.id));
+  if (remaining.length) {
+    const details = doc.createElement('details'); details.className = 'technical-details unassigned-technical';
+    const summary = doc.createElement('summary'); summary.textContent = 'Other recorded technical evidence'; details.append(summary);
+    for (const item of remaining) details.append(nodes.get(item.id));
+    timeline.append(details);
+  }
   sections[3].querySelector('.subtle').textContent = `Selected ${ val(e.selected_candidate_id) } · Delivered ${ val(e.delivered_result_id) }`;
   for (const c of e.candidates || []) {
     const candidate = doc.createElement('div');
@@ -371,7 +459,9 @@ async function renderExecutionTrace(e, u, currentRun, frame, isCurrent = () => t
       const timeline = frameDoc.querySelector('.bounded-timeline');
       const step = [...timeline.querySelectorAll('.step')].find(node => node.dataset.spanId === navigate.dataset.targetSpan);
       if (!step) return;
-      const details = step.querySelector('details'); if (details) details.open = true;
+      let ancestor = step.parentElement;
+      while (ancestor && ancestor !== timeline) { if (ancestor.tagName === 'DETAILS') ancestor.open = true; ancestor = ancestor.parentElement; }
+      const details = step.querySelector(':scope > details.event'); if (details) details.open = true;
       timeline.querySelectorAll('.outcome-highlight').forEach(node => node.classList.remove('outcome-highlight'));
       const event = navigate.dataset.eventIndex != null ? step.querySelectorAll('.event-record')[Number(navigate.dataset.eventIndex)] : null;
       (event || step).classList.add('outcome-highlight');
