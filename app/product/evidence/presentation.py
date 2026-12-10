@@ -2,7 +2,8 @@
 
 import math
 import re
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from uuid import UUID
 
 from app.contracts.typed_values import decode_value
@@ -27,12 +28,34 @@ _ID = re.compile(r'^K[0-9]{1,6}$')
 
 
 def answer_message(result):
-    """Render only verified, fixed public aggregate counts as a sentence."""
+    """Describe a complete delivered scalar without inventing interpretation."""
     if result.is_complete and len(result.rows) == 1 and len(result.columns) == 1:
         name = result.columns[0].name
         value = decode_value(result.rows[0][0])
         if name in _LABELS and type(value) is int and value >= 0:
             return f"The number of {_LABELS[name]} is {value:,}."
+        if value is None:
+            rendered = 'no value (NULL)'
+        elif type(value) is bool:
+            rendered = 'true' if value else 'false'
+        elif type(value) is int:
+            rendered = f'{value:,}'
+        elif isinstance(value, Decimal):
+            parts = value.as_tuple()
+            rendered = format(value, ',f') if len(parts.digits) + abs(parts.exponent) <= 1000 else str(value)
+        elif type(value) is float:
+            rendered = str(value)
+        elif isinstance(value, (date, datetime)):
+            rendered = value.isoformat()
+        elif isinstance(value, str):
+            rendered = value
+        else:
+            rendered = None
+        if rendered is not None:
+            label = name.replace('_', ' ').strip() if re.fullmatch(r'[A-Za-z][A-Za-z0-9_ ]{0,79}', name) else ''
+            if label and label.casefold() not in ('unknown', 'value', 'result'):
+                return f'{label[0].upper() + label[1:]}: {rendered}.'
+            return f'The result is {rendered}.'
     count = result.row_count
     if not result.is_complete:
         return f"The query returned {count:,} {'row' if count == 1 else 'rows'}; the result is incomplete."
@@ -51,7 +74,7 @@ def _ids(value):
     return [item for item in value if isinstance(item, str) and _ID.fullmatch(item)][:100] if isinstance(value, (list, tuple)) else []
 
 
-_SAFE_QUERY_WORDS = frozenset(['account', 'accounts', 'client', 'clients', 'customer', 'customers', 'loan', 'loans', 'transaction', 'transactions', 'bank', 'financial', 'number', 'count', 'total', 'of', 'the', 'a', 'an', 'and', 'or', 'for', 'in', 'by', 'how', 'many', 'are', 'is', 'what', 'which', 'with', 'all', 'show', 'give', 'me'])
+_SAFE_QUERY_WORDS = frozenset(['account', 'accounts', 'client', 'clients', 'customer', 'customers', 'loan', 'loans', 'transaction', 'transactions', 'bank', 'financial', 'number', 'count', 'total', 'of', 'the', 'a', 'an', 'and', 'or', 'for', 'in', 'by', 'how', 'many', 'are', 'is', 'what', 'which', 'with', 'all', 'show', 'give', 'me', 'amount', 'amounts', 'average', 'balance', 'balances', 'sum', 'minimum', 'maximum', 'correction', 'knowledge', 'need', 'interest', 'rate', 'rates', 'payment', 'payments', 'fee', 'fees', 'monthly', 'yearly', 'deposit', 'deposits', 'withdrawal', 'withdrawals', 'district', 'districts', 'region', 'regions', 'status', 'card', 'cards', 'owner', 'owners', 'frequency', 'type', 'duration', 'debit', 'credit'])
 
 
 def _safe_queries(queries):
@@ -59,9 +82,10 @@ def _safe_queries(queries):
         return []
     result = []
     for query in queries[:20]:
-        if not isinstance(query, str) or len(query) > 160 or not re.fullmatch(r'[A-Za-z ?]+', query):
+        if not isinstance(query, str) or len(query) > 160 or not re.fullmatch(r'[A-Za-z \t\r\n?:]+', query):
             continue
-        if all(word.casefold() in _SAFE_QUERY_WORDS for word in re.findall(r'[A-Za-z]+', query)):
+        words = re.findall(r'[A-Za-z]+', query)
+        if words and all(word.casefold() in _SAFE_QUERY_WORDS for word in words):
             result.append(query)
     return result
 

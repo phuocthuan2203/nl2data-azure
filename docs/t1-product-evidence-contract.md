@@ -1,6 +1,6 @@
 # Contract answer và execution evidence cho T0/T3
 
-Contract tại nhánh `product/t1-evidence`, kế thừa `2050e36` và integration `e9b12b8`; chưa deploy. `GET /api/runs/{run_id}/evidence` yêu cầu principal ACTIVE và owner match; run của người khác trả 404. `GET /api/runs/{run_id}` và lần admit idempotent trình bày lại answer từ result đã giao, không tạo model call và không sửa bản lưu. Bốn scalar count public có câu nêu số; kết quả khác có số dòng và bảng qua `/result`; kết quả không đầy đủ được đánh dấu. Clarification, refusal và failure giữ response của engine.
+Contract tại nhánh `product/t1-evidence`, kế thừa `2050e36` và integration `e9b12b8`; chưa deploy. `GET /api/runs/{run_id}/evidence` yêu cầu principal ACTIVE và owner match; run của người khác trả 404. `GET /api/runs/{run_id}` và lần admit idempotent trình bày lại answer từ result đã giao, không tạo model call và không sửa bản lưu. Bốn scalar count public giữ câu nêu số; scalar một ô khác hiển thị label an toàn và giá trị được giao, giữ decimal chính xác và phân biệt NULL với 0; kết quả nhiều dòng/cột có số dòng và bảng qua `/result`, kết quả không đầy đủ được đánh dấu. Clarification, refusal và failure giữ response của engine.
 
 ## Usage summary và thời gian
 
@@ -31,3 +31,8 @@ Không truy cập production evidence trong phiên này. Một số query, snaps
 Bộ focused cuối: 32 passed trên code cuối, gồm PostgreSQL disposable đã backup, hai engine với external transports synthetic, Proposed correction, permission raw/public synthetic, owner isolation, projection/canonical tamper, model retry và Usage/Time equality; hai cảnh báo deprecation từ dependency. PostgreSQL disposable đã được dọn. Kiểm thử này không gọi paid inference và không thay thế UX test bằng browser với frontend tích hợp.
 
 Review `a277496` so với wireframe và evidence thực đã persist trong fixture PostgreSQL: renderer có parent/timing và ID, nhưng chưa dùng `items`, `selected_items`, `queries`, `score`, `input_fields`, `input_knowledge_ids` hoặc `knowledge_edges`; UX-06/UX-07 còn thiếu. Các evidence vốn không ghi parent, rationale công khai hoặc query an toàn vẫn unavailable, kể cả sau thay đổi này. Chưa kiểm chứng toàn bộ chín UX, chưa có browser test T3 trên backend tích hợp thật và chưa nghiệm thu Q01/Q02 production; không release chỉ dựa vào mock API.
+
+
+## Sửa UX-03 và UX-07 theo kiểm định T2
+
+Scalar ngoài bốn alias được trình bày từ ô đã giao với label, bao gồm số âm, zero, decimal và NULL, không gọi model hoặc JSON serialize. Query `amount` và `correction\nKnowledge need: amount` được giữ nguyên; allowlist bổ sung từ vựng nghiệp vụ như amount, interest, balance, payment và district. Query chứa số, email, punctuation không được phép, từ ngoài allowlist hoặc quá dài vẫn bị ẩn; không cam kết mọi câu truy vấn arbitrary được hiển thị. Usage summary và durations không thay đổi.

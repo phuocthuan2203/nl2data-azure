@@ -3,6 +3,7 @@
 import asyncio
 import os
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -13,7 +14,20 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.application.run_manager import RunManager
-from app.contracts.models import ExecutionProfile, RunContext, RunRecord, RunStatus, Usage
+from app.contracts.models import (
+    Action,
+    Column,
+    ExecutionProfile,
+    ExecutionStatus,
+    QueryResult,
+    ResultRecord,
+    RunContext,
+    RunRecord,
+    RunStatus,
+    SqlOutcome,
+    Usage,
+)
+from app.contracts.typed_values import encode_value
 from app.observability.recorder import EvidenceRecorder
 from app.persistence.store import Store
 from app.product.admission.routes import product_runs_router
@@ -56,7 +70,7 @@ def test_owner_scoped_persisted_evidence_for_both_engines():
                     recorder = EvidenceRecorder(store, run_id)
                     async with recorder.span('retrieval') as retrieval:
                         retrieval.event('retrieval', {'knowledge_ids': ['K003'],
-                            'queries': ['how many accounts'],
+                            'queries': ['amount', 'correction\nKnowledge need: amount', 'alice@example.com'],
                             'items': [{'knowledge_id': 'K003', 'score': 0.75, 'rank': 1,
                                        'provenance': 'private-marker'}]})
                     async with recorder.span('model.invoke', attributes={'kind': 'chat',
@@ -64,17 +78,35 @@ def test_owner_scoped_persisted_evidence_for_both_engines():
                         await recorder.save_usage(Usage(invocation_id=uuid4(), run_id=run_id,
                             span_id=model.span_id, model='gpt-4.1-mini', deployment='private-marker',
                             status='success', input_tokens=8, output_tokens=3))
+                    result_id, candidate_id = uuid4(), uuid4()
+                    await store.save_result(ResultRecord(result_id=result_id, run_id=run_id,
+                        candidate_id=candidate_id, sql='SELECT total_amount FROM fixture',
+                        outcome=SqlOutcome(status=ExecutionStatus.SUCCESS, result=QueryResult(
+                            columns=(Column(name='total_amount', database_type='numeric'),),
+                            rows=((encode_value(Decimal('5.00')),),), row_count=1, is_complete=True)),
+                        is_final_candidate=True, is_selected=True, is_delivered=True))
                     await store.save_run(RunRecord(context=ctx, status=RunStatus.COMPLETED,
-                                                   created_at=now, completed_at=datetime.now(UTC)))
+                                                   terminal_action=Action.ANSWER, created_at=now,
+                                                   completed_at=datetime.now(UTC)))
+                    from app.persistence.schema import Run
+                    async with store.sessions.begin() as session:
+                        row = await session.get(Run, run_id)
+                        row.response = {'message': 'old JSON', 'delivered_result_id': str(result_id)}
+                        row.result_reference = result_id
                     original = await manager.evidence(str(owner), run_id)
                     result = await client.get(f'/api/runs/{run_id}/evidence')
                     assert result.status_code == 200
                     payload = result.json()
                     assert 'private-marker' not in result.text
+                    assert 'alice@example.com' not in result.text
                     assert payload['usage_summary'] == jsonable_encoder(original.usage_summary)
                     assert payload['durations'] == jsonable_encoder(original.durations)
                     knowledge = next(item for item in payload['timeline'] if item['operation'] == 'retrieval')
                     assert knowledge['events'][0]['data']['items'][0]['id'] == 'K003'
+                    assert knowledge['events'][0]['data']['queries'] == ['amount', 'correction\nKnowledge need: amount']
+                    answer = await client.get(f'/api/runs/{run_id}')
+                    assert answer.status_code == 200
+                    assert answer.json()['response']['message'] == 'Total amount: 5.00.'
                     assert payload['usage'][0]['span_id'] == str(model.span_id)
                     state['principal'] = Principal(other, Role.USER, AccountStatus.ACTIVE)
                     assert (await client.get(f'/api/runs/{run_id}/evidence')).status_code == 404

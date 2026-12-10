@@ -21,7 +21,7 @@ def test_answer_uses_only_complete_result_values():
                          rows=((encode_value(5369),),), row_count=1, is_complete=True)
     assert answer_message(result) == 'The number of customers is 5,369.'
     other = result.model_copy(update={'columns': (Column(name='unknown', database_type='int8'),)})
-    assert answer_message(other) == 'The query returned 1 row. See the result table for details.'
+    assert answer_message(other) == 'The result is 5,369.'
     empty = QueryResult(columns=result.columns, rows=(), row_count=0, is_complete=True)
     assert answer_message(empty) == 'The query returned 0 rows. See the result table for details.'
 
