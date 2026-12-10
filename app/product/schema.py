@@ -26,7 +26,7 @@ class User(Base):
         UniqueConstraint("provider", "subject", name="uq_product_identity"),
         CheckConstraint("provider = 'google'", name="ck_product_provider"),
         CheckConstraint("role IN ('USER', 'ADMIN')", name="ck_product_role"),
-        CheckConstraint("status IN ('ACTIVE', 'DISABLED', 'REMOVED')", name="ck_product_status"),
+        CheckConstraint("status IN ('PENDING', 'ACTIVE', 'DISABLED', 'REMOVED')", name="ck_product_status"),
         CheckConstraint("credits >= 0", name="ck_product_credits"),
     )
 

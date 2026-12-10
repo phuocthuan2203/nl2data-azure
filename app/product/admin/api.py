@@ -21,7 +21,7 @@ class Input(BaseModel):
 
 class UserChange(Input):
     role: Literal["USER", "ADMIN"] | None = None
-    status: Literal["ACTIVE", "DISABLED", "REMOVED"] | None = None
+    status: Literal["PENDING", "ACTIVE", "DISABLED", "REMOVED"] | None = None
     credits: int | None = Field(default=None, ge=0, strict=True)
     credit_delta: int | None = Field(default=None, strict=True)
     reason: str | None = Field(default=None, max_length=500)
@@ -85,7 +85,7 @@ S = Annotated[AdminService, Depends(service)]
 
 @router.get("/api/admin/users")
 async def users(actor: A, svc: S, limit: int = Query(50, ge=1, le=200),
-                offset: int = Query(0, ge=0), status: Literal["ACTIVE", "DISABLED", "REMOVED"] | None = None,
+                offset: int = Query(0, ge=0), status: Literal["PENDING", "ACTIVE", "DISABLED", "REMOVED"] | None = None,
                 role: Literal["USER", "ADMIN"] | None = None, search: str | None = Query(None, max_length=200)):
     return await svc.users(actor, limit=limit, offset=offset, status=status, role=role, search=search)
 

@@ -13,13 +13,20 @@ def bootstrap_eligible(identity: VerifiedIdentity) -> bool:
 
 
 def require_active(principal: Principal) -> Principal:
-    if principal.status != AccountStatus.ACTIVE:
+    if principal.status != AccountStatus.ACTIVE and not (principal.role == Role.USER and principal.status == AccountStatus.PENDING):
         raise HTTPException(status_code=403, detail="Account unavailable")
     return principal
 
 
 def require_admin(principal: Principal) -> Principal:
     require_active(principal)
-    if principal.role != Role.ADMIN:
+    if principal.role != Role.ADMIN or principal.status != AccountStatus.ACTIVE:
         raise HTTPException(status_code=403, detail="Administrator required")
+    return principal
+
+
+def require_approved(principal: Principal) -> Principal:
+    require_active(principal)
+    if principal.status != AccountStatus.ACTIVE:
+        raise HTTPException(status_code=403, detail="Approval required")
     return principal

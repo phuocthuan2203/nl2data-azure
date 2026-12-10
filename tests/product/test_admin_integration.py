@@ -83,6 +83,7 @@ def test_admin_http_settings_and_cost():
                 assert all(settings[k] == v for k, v in cfg.items()) and settings['effective_runtime_verified']
                 me = (await c.get('/api/me', headers=user)).json()
                 assert me['credits'] == 7 and me['display_name'] == 'User'
+                assert me['status'] == 'PENDING'
                 assert me['destination'] == '/product/user'
                 restricted = UserService(db, frozenset({'allowed@example.test'}))
                 with pytest.raises(HTTPException) as denied:
@@ -101,6 +102,7 @@ def test_admin_http_settings_and_cost():
                 listing = (await c.get('/api/admin/users', headers=admin)).json()
                 assert listing['total'] == 2
                 assert any(item['display_name'] == 'User' for item in listing['items'])
+                assert (await c.patch('/api/admin/users/' + me['id'], headers=admin, json={'status': 'ACTIVE'})).status_code == 200
                 for kind in ('chat', 'embedding'):
                     price = {'provider': 'azure', 'model': kind, 'deployment': kind, 'category': kind,
                              'currency': 'USD', 'billing_unit_tokens': 1000, 'input_rate': '2',
@@ -191,10 +193,12 @@ def test_concurrent_admin_changes_and_admissions():
         try:
             await svc.change_settings(actor, admission_enabled=True, initial_credits=1, enabled_engines=['fixture'])
             user = await users.resolve(VerifiedIdentity('google', str(uuid4()), 'race@example.test', True))
+            await svc.change_user(actor, user.user_id, status='ACTIVE')
             results = await asyncio.gather(admission.admit(user, request, 'grant'),
                                            svc.change_user(actor, user.user_id, credit_delta=1))
             assert results[0].run_id and (await users.me(user))['credits'] == 1
             user2 = await users.resolve(VerifiedIdentity('google', str(uuid4()), 'disable@example.test', True))
+            await svc.change_user(actor, user2.user_id, status='ACTIVE')
             results = await asyncio.gather(admission.admit(user2, request, 'disable'),
                                            svc.change_user(actor, user2.user_id, status='DISABLED'),
                                            return_exceptions=True)
@@ -205,6 +209,7 @@ def test_concurrent_admin_changes_and_admissions():
                 assert row.status == 'DISABLED'
                 assert row.credits == (1 if isinstance(results[0], Exception) else 0)
             user3 = await users.resolve(VerifiedIdentity('google', str(uuid4()), 'switch@example.test', True))
+            await svc.change_user(actor, user3.user_id, status='ACTIVE')
             results = await asyncio.gather(admission.admit(user3, request, 'switch'),
                                            svc.change_settings(actor, admission_enabled=False),
                                            return_exceptions=True)

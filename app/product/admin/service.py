@@ -88,7 +88,7 @@ class AdminService:
                           credits=None, credit_delta=None, reason=None):
         if role is not None and role not in ("ADMIN", "USER"):
             raise HTTPException(422, "Invalid role")
-        if status is not None and status not in ("ACTIVE", "DISABLED", "REMOVED"):
+        if status is not None and status not in ("PENDING", "ACTIVE", "DISABLED", "REMOVED"):
             raise HTTPException(422, "Unsupported status")
         if credits is not None and credit_delta is not None:
             raise HTTPException(422, "Specify either credits or delta")
@@ -100,11 +100,20 @@ class AdminService:
                 raise HTTPException(404, "User not found")
             if user.status == "REMOVED":
                 raise HTTPException(409, "Removed account cannot be modified")
-            if user.status == "DISABLED" and status == "ACTIVE":
+            if user.status == "DISABLED" and status in ("ACTIVE", "PENDING"):
                 raise HTTPException(409, "Reactivation policy not established")
+            if user.id == principal.user_id and (role is not None or status is not None):
+                raise HTTPException(409, "Cannot change own role or status")
             old = _user(user)
             new_role = role or user.role
             new_status = status or user.status
+            if new_role == "ADMIN" and new_status == "PENDING":
+                if role == "ADMIN" and status is None:
+                    new_status = "ACTIVE"
+                else:
+                    raise HTTPException(422, "Administrators cannot be pending")
+            if user.role == "ADMIN" and new_role == "USER" and status is None and new_status == "ACTIVE":
+                new_status = "PENDING"
             if user.role == "ADMIN" and user.status == "ACTIVE" and (new_role != "ADMIN" or new_status != "ACTIVE"):
                 count = await session.scalar(select(func.count()).select_from(User).where(
                     User.role == "ADMIN", User.status == "ACTIVE"))
@@ -130,7 +139,7 @@ class AdminService:
                 if principal.user_id != user_id:
                     raise HTTPException(404, "User not found")
                 current = await session.get(User, user_id)
-                if current is None or current.status != "ACTIVE":
+                if current is None or current.status not in ("ACTIVE", "PENDING"):
                     raise HTTPException(403, "Account unavailable")
             else:
                 await self._actor(session, principal)
@@ -325,7 +334,7 @@ class AdminService:
                 from app.product.auth import require_active
                 require_active(principal)
                 user = await session.get(User, principal.user_id)
-                if user is None or user.status != "ACTIVE":
+                if user is None or user.status not in ("ACTIVE", "PENDING"):
                     raise HTTPException(403, "Account unavailable")
             else:
                 await self._actor(session, principal)

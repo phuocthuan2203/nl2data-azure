@@ -39,7 +39,7 @@ class UserService:
             await session.execute(insert(User).values(
                 id=uuid4(), provider=identity.provider, subject=identity.subject,
                 email=identity.email if identity.email_verified else None,
-                role=Role.USER.value, status=AccountStatus.ACTIVE.value, credits=initial_credits,
+                role=Role.USER.value, status=AccountStatus.PENDING.value, credits=initial_credits,
                 initial_credit_grant=initial_credits,
                 created_at=datetime.now(UTC),
             ).on_conflict_do_nothing(index_elements=[User.provider, User.subject]))
@@ -50,8 +50,9 @@ class UserService:
             if display_name:
                 user.display_name = display_name
             if (settings.bootstrap_user_id is None and bootstrap_eligible(identity)
-                    and user.status == AccountStatus.ACTIVE.value):
+                    and user.status in (AccountStatus.ACTIVE.value, AccountStatus.PENDING.value)):
                 user.role = Role.ADMIN.value
+                user.status = AccountStatus.ACTIVE.value
                 settings.bootstrap_user_id = user.id
                 session.add(AuditEvent(id=uuid4(), actor_id=user.id, subject_id=user.id,
                                        action="bootstrap_admin", details={},

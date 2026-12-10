@@ -34,6 +34,17 @@ class ProductAdmission:
         self.manager = manager
         self.targets = frozenset(targets)
 
+    async def resume(self, principal, run_id, reply):
+        require_active(principal)
+
+        async def authorize(session):
+            user = await session.scalar(select(User).where(User.id == principal.user_id).with_for_update())
+            if user is None or user.status != AccountStatus.ACTIVE:
+                from fastapi import HTTPException
+                raise HTTPException(403, "Approval required" if user and user.status == AccountStatus.PENDING else "Account unavailable")
+
+        return await self.manager.resume(principal.owner_id, run_id, reply, authorize=authorize)
+
     async def admit(self, principal: Principal, request: StartRequest, key: str):
         require_active(principal)
         if not key or len(key) > 128 or not key.strip():
@@ -55,9 +66,12 @@ class ProductAdmission:
         async with manager.store.sessions.begin() as session:
             settings = await session.scalar(select(Settings).where(Settings.id == 1).with_for_update())
             user = await session.scalar(select(User).where(User.id == principal.user_id).with_for_update())
-            if user is None or user.status != AccountStatus.ACTIVE:
+            if user is None or user.status not in (AccountStatus.ACTIVE, AccountStatus.PENDING):
                 from fastapi import HTTPException
                 raise HTTPException(403, "Account unavailable")
+            if user.status != AccountStatus.ACTIVE:
+                from fastapi import HTTPException
+                raise HTTPException(403, "Approval required")
             previous = await session.get(Admission, (principal.user_id, key))
             if previous:
                 if previous.request_hash != digest:

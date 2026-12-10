@@ -27,6 +27,17 @@ URL = os.environ.get("T0_DISPOSABLE_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="disposable PostgreSQL URL required")
 
 
+async def approve_fixture_user(db, principal):
+    from app.product.admin.service import AdminService
+    from app.product.contracts import AccountStatus, Principal, Role
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    async with async_sessionmaker(db)() as session:
+        admin_id = await session.scalar(select(User.id).where(User.role == 'ADMIN', User.status == 'ACTIVE').limit(1))
+    await AdminService(db, {'fixture'}).change_user(
+        Principal(admin_id, Role.ADMIN, AccountStatus.ACTIVE), principal.user_id, status='ACTIVE')
+
+
 def test_product_composition_and_transactions():
     assert URL.rsplit("/", 1)[-1] == "t0_test"
 
@@ -57,6 +68,7 @@ def test_product_composition_and_transactions():
             assert await session.scalar(select(func.count()).select_from(User).where(User.subject == subject)) == 1
             (await session.get(Settings, 1)).admission_enabled = True
             session.add(AdminSettings(id=1, initial_credits=30, enabled_engines=["fixture"]))
+        await approve_fixture_user(db, principals[0])
         profile = ExecutionProfile(name="test", version="1", model="test", max_clarification_turns=1,
                                    max_correction_attempts=1, sql_timeout_seconds=1,
                                    processing_timeout_seconds=5, knowledge_version="1", data_version="1",
@@ -154,6 +166,7 @@ def test_queue_backpressure_cancellation_and_recovery(monkeypatch):
         store = Store(db)
         identity = VerifiedIdentity('google', str(uuid4()), 'queue@example.test', True)
         principal = await UserService(db).resolve(identity)
+        await approve_fixture_user(db, principal)
         entered = asyncio.Event()
         release = asyncio.Event()
         class Engine:
@@ -228,6 +241,7 @@ def test_five_concurrent_independent_runs():
         store = Store(db)
         principal = await UserService(db).resolve(
             VerifiedIdentity('google', str(uuid4()), 'five@example.test', True))
+        await approve_fixture_user(db, principal)
         started = set()
         all_started, sixth_started, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
         class Engine:

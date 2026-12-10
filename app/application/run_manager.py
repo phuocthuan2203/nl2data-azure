@@ -325,9 +325,9 @@ class RunManager:
             run_id=run_id, owner_id=owner_id, result_id=result_id, result=record.outcome.result
         )
 
-    async def resume(self, owner_id: str, run_id: UUID, reply: str) -> RunView:
+    async def resume(self, owner_id: str, run_id: UUID, reply: str, *, authorize=None) -> RunView:
         self._ready()
-        return await self._admit(self._resume(owner_id, run_id, reply))
+        return await self._admit(self._resume(owner_id, run_id, reply, authorize=authorize))
 
     async def abandon(self, owner_id: str, run_id: UUID) -> RunView:
         self._ready()
@@ -361,12 +361,14 @@ class RunManager:
                 transition(session, run_id, RunStatus.FAILED, now)
                 return self._view(row)
 
-    async def _resume(self, owner_id: str, run_id: UUID, reply: str) -> RunView:
+    async def _resume(self, owner_id: str, run_id: UUID, reply: str, *, authorize=None) -> RunView:
         async with self.admission:
             self._ready()
             if self.queue.full():
                 raise QueueFull("run queue is full")
             async with self.store.sessions.begin() as session:
+                if authorize is not None:
+                    await authorize(session)
                 row = await session.scalar(
                     select(Run)
                     .where(Run.run_id == run_id, Run.owner_id == owner_id)

@@ -9,7 +9,8 @@ from app.application.run_manager import InvalidTransition, QueueFull
 from app.contracts.models import ResumeRequest, StartRequest
 from app.product.admin.schema import AdminSettings
 from app.product.admission.service import AdmissionClosed, IdempotencyConflict, InsufficientCredits
-from app.product.auth import require_active
+from app.product.auth import require_active, require_approved
+from app.product.contracts import AccountStatus
 from app.product.evidence.presentation import answer_message, project_evidence
 from app.product.evidence.outcome import outcome_category, outcome_summary
 from app.product.history.service import history
@@ -33,9 +34,12 @@ def product_runs_router(admission, manager, principal_dependency):
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    async def present_view(view, owner_id):
+    async def present_view(view, principal):
+        if principal.status == AccountStatus.PENDING:
+            view = view.model_copy(update={"response": None})
+            return {**view.model_dump(), 'outcome_category': outcome_category(view)}
         if view.response and view.response.delivered_result_id:
-            result = await invoke(manager.result(owner_id, view.run_id))
+            result = await invoke(manager.result(principal.owner_id, view.run_id))
             view = view.model_copy(update={"response": view.response.model_copy(
                 update={"message": answer_message(result.result)})})
         return {**view.model_dump(), 'outcome_category': outcome_category(view)}
@@ -55,7 +59,7 @@ def product_runs_router(admission, manager, principal_dependency):
         async with manager.store.sessions() as session:
             credits = await session.scalar(select(User.credits).where(User.id == principal.user_id))
         response.headers["X-Credits-Remaining"] = str(credits)
-        return await present_view(view, principal.owner_id)
+        return await present_view(view, principal)
 
     @router.get("")
     async def list_runs(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
@@ -66,7 +70,7 @@ def product_runs_router(admission, manager, principal_dependency):
     async def poll(run_id: UUID, principal=Depends(principal_dependency)):
         require_active(principal)
         view = await invoke(manager.poll(principal.owner_id, run_id))
-        return await present_view(view, principal.owner_id)
+        return await present_view(view, principal)
 
     @router.post("/{run_id}/clarifications", status_code=202)
     async def resume(run_id: UUID, body: ResumeRequest, principal=Depends(principal_dependency)):
@@ -74,7 +78,7 @@ def product_runs_router(admission, manager, principal_dependency):
         if not body.reply.strip():
             raise HTTPException(422, "Reply must not be blank")
         await invoke(manager.poll(principal.owner_id, run_id))
-        return await invoke(manager.resume(principal.owner_id, run_id, body.reply))
+        return await invoke(admission.resume(principal, run_id, body.reply))
 
     @router.post("/{run_id}/abandon")
     async def abandon(run_id: UUID, principal=Depends(principal_dependency)):
@@ -85,6 +89,8 @@ def product_runs_router(admission, manager, principal_dependency):
     @router.get("/{run_id}/result")
     async def result(run_id: UUID, principal=Depends(principal_dependency)):
         require_active(principal)
+        await invoke(manager.poll(principal.owner_id, run_id))
+        require_approved(principal)
         return await invoke(manager.result(principal.owner_id, run_id))
 
     @router.get("/{run_id}/evidence")
