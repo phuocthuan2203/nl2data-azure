@@ -47,127 +47,127 @@
       "end": "4.230.74.83",
       "name": "nl2data-aca-20261210-008",
       "start": "4.230.74.82",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "4.230.74.112",
       "name": "nl2data-aca-20261210-009",
       "start": "4.230.74.112",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "4.230.74.141",
       "name": "nl2data-aca-20261210-010",
       "start": "4.230.74.138",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "4.230.74.151",
       "name": "nl2data-aca-20261210-011",
       "start": "4.230.74.150",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "4.230.74.156",
       "name": "nl2data-aca-20261210-012",
       "start": "4.230.74.156",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "4.230.96.23",
       "name": "nl2data-aca-20261210-013",
       "start": "4.230.96.23",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "4.230.96.39",
       "name": "nl2data-aca-20261210-014",
       "start": "4.230.96.39",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "4.230.96.111",
       "name": "nl2data-aca-20261210-015",
       "start": "4.230.96.111",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "4.230.114.75",
       "name": "nl2data-aca-20261210-016",
       "start": "4.230.114.71",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "20.196.225.8",
       "name": "nl2data-aca-20261210-017",
       "start": "20.196.225.8",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "20.196.227.38",
       "name": "nl2data-aca-20261210-018",
       "start": "20.196.227.38",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "20.196.230.88",
       "name": "nl2data-aca-20261210-019",
       "start": "20.196.230.88",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "20.196.231.61",
       "name": "nl2data-aca-20261210-020",
       "start": "20.196.231.61",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "20.196.233.221",
       "name": "nl2data-aca-20261210-021",
       "start": "20.196.233.221",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "20.196.239.38",
       "name": "nl2data-aca-20261210-022",
       "start": "20.196.239.38",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "20.196.239.120",
       "name": "nl2data-aca-20261210-023",
       "start": "20.196.239.120",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "20.196.243.56",
       "name": "nl2data-aca-20261210-024",
       "start": "20.196.243.56",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "20.196.244.239",
       "name": "nl2data-aca-20261210-025",
       "start": "20.196.244.239",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "20.196.245.78",
       "name": "nl2data-aca-20261210-026",
       "start": "20.196.245.78",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "20.196.245.96",
       "name": "nl2data-aca-20261210-027",
       "start": "20.196.245.96",
-      "status": "planned"
+      "status": "created"
     },
     {
       "end": "20.196.245.104",
       "name": "nl2data-aca-20261210-028",
       "start": "20.196.245.104",
-      "status": "planned"
+      "status": "visible-unconfirmed"
     },
     {
       "end": "20.214.67.188",
@@ -731,5 +731,5 @@
   ],
   "recorded_at_utc": "2026-12-10T03:30:14.125010+00:00",
   "server": "azure-experiment-pg-ea",
-  "state": "creating"
+  "state": "paused-owner-read-only"
 }
