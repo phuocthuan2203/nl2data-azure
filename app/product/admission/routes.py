@@ -11,7 +11,7 @@ from app.persistence.schema import Run
 from app.product.admin.schema import AdminSettings
 from app.product.admission.service import AdmissionClosed, IdempotencyConflict, InsufficientCredits
 from app.product.auth import require_active, require_approved
-from app.product.contracts import AccountStatus
+from app.product.contracts import AccountStatus, Principal, Role
 from app.product.evidence.presentation import answer_message, project_evidence
 from app.product.evidence.outcome import outcome_category, outcome_summary
 from app.product.history.service import history
@@ -20,6 +20,13 @@ from app.product.schema import User
 
 def product_runs_router(admission, manager, principal_dependency):
     router = APIRouter(prefix="/api/runs", tags=["product runs"])
+
+    async def current(principal):
+        async with manager.store.sessions() as session:
+            user = await session.get(User, principal.user_id)
+            if user is None:
+                raise HTTPException(403, "Account unavailable")
+            return require_active(Principal(user.id, Role(user.role), AccountStatus(user.status)))
 
     async def invoke(operation):
         try:
@@ -47,7 +54,7 @@ def product_runs_router(admission, manager, principal_dependency):
 
     @router.get("/engines")
     async def engines(principal=Depends(principal_dependency)):
-        require_active(principal)
+        principal = await current(principal)
         async with manager.store.sessions() as session:
             config = await session.get(AdminSettings, 1)
             enabled = set(config.enabled_engines) if config else set()
@@ -65,17 +72,18 @@ def product_runs_router(admission, manager, principal_dependency):
     @router.get("")
     async def list_runs(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
                         principal=Depends(principal_dependency)):
+        principal = await current(principal)
         return await invoke(history(manager.store.sessions, principal, limit, offset))
 
     @router.get("/{run_id}")
     async def poll(run_id: UUID, principal=Depends(principal_dependency)):
-        require_active(principal)
+        principal = await current(principal)
         view = await invoke(manager.poll(principal.owner_id, run_id))
         return await present_view(view, principal)
 
     @router.post("/{run_id}/clarifications", status_code=202)
     async def resume(run_id: UUID, body: ResumeRequest, principal=Depends(principal_dependency)):
-        require_active(principal)
+        principal = await current(principal)
         if not body.reply.strip():
             raise HTTPException(422, "Reply must not be blank")
         await invoke(manager.poll(principal.owner_id, run_id))
@@ -83,20 +91,20 @@ def product_runs_router(admission, manager, principal_dependency):
 
     @router.post("/{run_id}/abandon")
     async def abandon(run_id: UUID, principal=Depends(principal_dependency)):
-        require_active(principal)
+        principal = await current(principal)
         await invoke(manager.poll(principal.owner_id, run_id))
         return await invoke(manager.abandon(principal.owner_id, run_id))
 
     @router.get("/{run_id}/result")
     async def result(run_id: UUID, principal=Depends(principal_dependency)):
-        require_active(principal)
+        principal = await current(principal)
         await invoke(manager.poll(principal.owner_id, run_id))
         require_approved(principal)
         return await invoke(manager.result(principal.owner_id, run_id))
 
     @router.get("/{run_id}/evidence")
     async def evidence(run_id: UUID, principal=Depends(principal_dependency)):
-        require_active(principal)
+        principal = await current(principal)
         if principal.status == AccountStatus.PENDING:
             async with manager.store.sessions() as session:
                 owned = await session.scalar(select(Run.run_id).where(

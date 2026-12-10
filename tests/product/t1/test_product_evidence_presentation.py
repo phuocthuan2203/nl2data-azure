@@ -2,6 +2,8 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
 
 from app.contracts.models import (
     CandidateEvidence,
@@ -14,6 +16,16 @@ from app.contracts.models import (
 )
 from app.contracts.typed_values import encode_value
 from app.product.evidence.presentation import answer_message, project_evidence, safe_sql
+
+
+def sessions_for(principal):
+    class Session:
+        async def get(self, model, key):
+            return SimpleNamespace(id=principal.user_id, role=principal.role, status=principal.status)
+    @asynccontextmanager
+    async def sessions():
+        yield Session()
+    return sessions
 
 
 def test_answer_uses_only_complete_result_values():
@@ -80,6 +92,7 @@ async def test_product_route_preserves_owner_boundary_and_sanitizes():
             payload={'knowledge_ids': ['K012'], 'items': [{'content': 'sensitive-marker'}]}),))
 
     class Store:
+        sessions = staticmethod(sessions_for(principal))
         async def get_evidence(self, owner, run):
             return [raw_span], []
         async def get_candidate_results(self, owner, run):
@@ -121,6 +134,7 @@ async def test_poll_presents_delivered_answer_and_checks_owner():
                          rows=((encode_value(5369),),), row_count=1, is_complete=True)
 
     class Manager:
+        store = SimpleNamespace(sessions=sessions_for(principal))
         async def poll(self, owner, requested):
             if owner != principal.owner_id or requested != run_id:
                 raise LookupError()

@@ -15,7 +15,9 @@ class AdminSettings(Base):
     initial_credits: Mapped[int] = mapped_column(Integer, nullable=False)
     enabled_engines: Mapped[list] = mapped_column(JSONB, nullable=False)
     admission_limit: Mapped[int] = mapped_column(Integer, nullable=False, server_default="300")
-    __table_args__ = (CheckConstraint("id = 1"), CheckConstraint("initial_credits >= 0"))
+    concurrent_run_limit: Mapped[int] = mapped_column(Integer, nullable=False, server_default="5")
+    __table_args__ = (CheckConstraint("id = 1"), CheckConstraint("initial_credits >= 0"),
+                      CheckConstraint("concurrent_run_limit BETWEEN 1 AND 5", name="ck_product_concurrent_run_limit"))
 
 
 class PriceRecord(Base):

@@ -32,6 +32,7 @@ class SettingsChange(Input):
     initial_credits: int | None = Field(default=None, ge=0, strict=True)
     enabled_engines: list[str] | None = None
     admission_limit: int | None = Field(default=None, ge=300, le=2147483647, strict=True)
+    concurrent_run_limit: int | None = Field(default=None, ge=1, le=5, strict=True)
 
 
 class PriceInput(Input):

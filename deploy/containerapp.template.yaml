@@ -45,6 +45,8 @@ properties:
             value: REPLACE_ONLY_AFTER_EASY_AUTH_IS_VERIFIED
           - name: NL2DATA_PRODUCT_ORIGIN
             value: https://nl2data.thuannp6.me
+          - name: NL2DATA_AUTO_APPROVED_GOOGLE_EMAIL
+            value: tranthienthanh@qnu.edu.vn
           - name: NL2DATA_APP_DATABASE_URL
             value: REPLACE_PASSWORDLESS_POSTGRES_URL_WITH_VERIFY_FULL
           - name: NL2DATA_FINANCIAL_CONNINFO

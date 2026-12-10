@@ -5,7 +5,7 @@ import logging
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.application.measurement import summarize_durations, summarize_usage, transition
@@ -59,6 +59,7 @@ class RunManager:
         self.store, self.engines, self.profiles = store, engines, profiles
         self.queue: asyncio.Queue[UUID] = asyncio.Queue(maxsize=queue_capacity)
         self.concurrency = concurrency
+        self.product_concurrency_settings = False
         self.workers: list[asyncio.Task] = []
         self.admission = asyncio.Lock()
         self._lease = None
@@ -427,13 +428,32 @@ class RunManager:
                 self.queue.task_done()
 
     async def _execute(self, run_id: UUID) -> None:
-        async with self.store.sessions.begin() as session:
-            row = await session.scalar(select(Run).where(Run.run_id == run_id).with_for_update())
-            if row is None or row.status != RunStatus.QUEUED:
-                return
-            row.status = RunStatus.PROCESSING
-            transition(session, run_id, RunStatus.PROCESSING, datetime.now(UTC))
-            context = RunContext.model_validate(row.context)
+        while True:
+            context = None
+            async with self.store.sessions.begin() as session:
+                if self.product_concurrency_settings:
+                    from app.product.admin.schema import AdminSettings
+                    from app.product.schema import Settings
+                    await session.scalar(select(Settings).where(Settings.id == 1).with_for_update())
+                    config = await session.get(AdminSettings, 1)
+                    limit = config.concurrent_run_limit if config else 5
+                    active = await session.scalar(select(func.count()).select_from(Run).where(Run.status == RunStatus.PROCESSING))
+                    if active >= limit:
+                        continue_waiting = True
+                    else:
+                        continue_waiting = False
+                else:
+                    continue_waiting = False
+                if not continue_waiting:
+                    row = await session.scalar(select(Run).where(Run.run_id == run_id).with_for_update())
+                    if row is None or row.status != RunStatus.QUEUED:
+                        return
+                    row.status = RunStatus.PROCESSING
+                    transition(session, run_id, RunStatus.PROCESSING, datetime.now(UTC))
+                    context = RunContext.model_validate(row.context)
+            if context is not None:
+                break
+            await asyncio.sleep(.1)
         try:
             engine = self.engines[context.engine]
             method = engine.resume if context.interactions else engine.start

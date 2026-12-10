@@ -240,7 +240,8 @@ def create_app(*, product_ui_router=None):
         from app.product.composition import configure_product
 
         configure_product(app, manager, db, browser_origin=product_origin,
-                          easy_auth_boundary_verified=True, ui_router=product_ui_router or default_product_ui)
+                          easy_auth_boundary_verified=True, ui_router=product_ui_router or default_product_ui,
+                          auto_approved_email=os.environ.get('NL2DATA_AUTO_APPROVED_GOOGLE_EMAIL'))
     else:
         app.include_router(api_router(manager, local_owner))
         app.include_router(web_router(manager, local_owner, engines=list(engines),

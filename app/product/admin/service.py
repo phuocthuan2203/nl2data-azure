@@ -100,8 +100,8 @@ class AdminService:
                 raise HTTPException(404, "User not found")
             if user.status == "REMOVED":
                 raise HTTPException(409, "Removed account cannot be modified")
-            if user.status == "DISABLED" and status in ("ACTIVE", "PENDING"):
-                raise HTTPException(409, "Reactivation policy not established")
+            if user.status == "DISABLED" and status == "PENDING":
+                raise HTTPException(409, "Reactivate the account explicitly")
             if user.id == principal.user_id and (role is not None or status is not None):
                 raise HTTPException(409, "Cannot change own role or status")
             old = _user(user)
@@ -174,15 +174,18 @@ class AdminService:
                     "initial_credits": config.initial_credits if config else 30,
                     "enabled_engines": config.enabled_engines if config else [],
                     "admission_limit": config.admission_limit if config else 300,
+                    "concurrent_run_limit": config.concurrent_run_limit if config else 5,
                     "admission_consumed": consumed,
                     "supported_engines": sorted(self.supported_engines),
                     "effective_runtime_verified": self.effective_runtime_verified,
                     "configuration_source": "persisted" if config else "defaults"}
 
     async def change_settings(self, principal, *, admission_enabled=None, initial_credits=None,
-                              enabled_engines=None, admission_limit=None):
+                              enabled_engines=None, admission_limit=None, concurrent_run_limit=None):
         if initial_credits is not None and not 0 <= initial_credits <= 2147483647:
             raise HTTPException(422, "Invalid initial credits")
+        if concurrent_run_limit is not None and not 1 <= concurrent_run_limit <= 5:
+            raise HTTPException(422, "Concurrent run limit must be between 1 and 5")
         if enabled_engines is not None and (len(set(enabled_engines)) != len(enabled_engines)
                 or not set(enabled_engines) <= self.supported_engines):
             raise HTTPException(422, "Unsupported engines")
@@ -191,13 +194,13 @@ class AdminService:
             await self._actor(session, principal, lock=True)
             config = await session.get(AdminSettings, 1)
             if config is None:
-                config = AdminSettings(id=1, initial_credits=30, enabled_engines=[], admission_limit=300)
+                config = AdminSettings(id=1, initial_credits=30, enabled_engines=[], admission_limit=300, concurrent_run_limit=5)
                 session.add(config)
             if admission_limit is not None and (admission_limit < config.admission_limit or admission_limit > 2147483647):
                 raise HTTPException(422, "Admission limit may only increase")
             before = {"admission_enabled": shared.admission_enabled,
                       "initial_credits": config.initial_credits, "enabled_engines": config.enabled_engines,
-                      "admission_limit": config.admission_limit}
+                      "admission_limit": config.admission_limit, "concurrent_run_limit": config.concurrent_run_limit}
             if admission_enabled is not None:
                 shared.admission_enabled = admission_enabled
             if initial_credits is not None:
@@ -206,9 +209,11 @@ class AdminService:
                 config.enabled_engines = sorted(enabled_engines)
             if admission_limit is not None:
                 config.admission_limit = admission_limit
+            if concurrent_run_limit is not None:
+                config.concurrent_run_limit = concurrent_run_limit
             after = {"admission_enabled": shared.admission_enabled,
                      "initial_credits": config.initial_credits, "enabled_engines": config.enabled_engines,
-                     "admission_limit": config.admission_limit}
+                     "admission_limit": config.admission_limit, "concurrent_run_limit": config.concurrent_run_limit}
             if before != after:
                 _audit(session, principal, "admin.settings.update", details={"before": before, "after": after})
             return after

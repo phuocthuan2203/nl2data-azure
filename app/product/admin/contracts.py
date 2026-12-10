@@ -10,9 +10,9 @@ HTTP requests and responses (all timestamps UTC ISO-8601, money decimal strings)
 - GET /api/admin/users?limit=&offset=&status=&role=&search= returns {total,items};
   items contain id, email, role, status, credits, created_at. GET /{id} returns
   one item. PATCH /{id} accepts role, status, credits or credit_delta; audit and
-  balance update commit together. Removed users and reactivation are forbidden.
+  balance update commit together. Removed users cannot be reactivated.
 - GET/PATCH /api/admin/settings: PATCH accepts admission_enabled, initial_credits,
-  enabled_engines. GET additionally returns supported_engines and
+  enabled_engines, admission_limit, and concurrent_run_limit (1 through 5). GET additionally returns supported_engines and
   effective_runtime_verified; true only when the integrated runtime is composed.
 - GET/POST /api/admin/prices lists and appends immutable price versions. The first price for a model and
   deployment may be historical; later versions must be future-effective. POST requires provider, model, deployment, category, currency,
