@@ -228,7 +228,11 @@ function decimalCurrency(value) {
 }
 function readableDuration(ms) {
   if (ms == null) return '—';
-  return ms < 1000 ? `${ms} ms` : `${Number((ms / 1000).toFixed(2))} s`;
+  const number = Number(ms);
+  if (!Number.isFinite(number) || number < 0) return '—';
+  const amount = number < 1000 ? number : number / 1000;
+  const formatted = amount > 0 && amount < 0.005 ? decimalCurrency(amount.toPrecision(2)).slice(1) : amount.toFixed(2);
+  return `${formatted} ${number < 1000 ? 'ms' : 's'}`;
 }
 async function trace() {
   const [e, u, response] = await Promise.all([
@@ -290,11 +294,19 @@ async function trace() {
     duration.textContent = `${item.status || 'Unavailable'} · ${readableDuration(item.duration_ms)}`;
     head.append(name, duration); step.append(head);
     const responsibility = doc.createElement('div'); responsibility.className = 'step-meta';
-    responsibility.textContent = item.responsibility || 'Responsibility unavailable.'; step.append(responsibility);
+    responsibility.textContent = `${item.sequence != null ? '#' + item.sequence + ' · ' : ''}${item.responsibility || 'Responsibility unavailable.'}`; step.append(responsibility);
+    const parent = entries.find(entry => entry.id === item.parent_id);
+    if (item.parent_id) {
+      const relationship = doc.createElement('div'); relationship.className = 'step-meta';
+      relationship.textContent = parent ? `Within: ${parent.component || 'Recorded operation'} · #${parent.sequence ?? '—'}` : 'Parent operation unavailable';
+      step.append(relationship);
+    }
     const detail = doc.createElement('details'); detail.className = 'event';
     const summary = doc.createElement('summary'); summary.textContent = 'Component details'; detail.append(summary);
     const body = doc.createElement('div'); body.className = 'evidence-details';
     const add = (label, text) => { const p = doc.createElement('p'); p.textContent = `${label}: ${text}`; body.append(p); };
+    add('Started', item.started_at || 'Unavailable');
+    add('Ended', item.ended_at || 'Unavailable');
     add('Model purpose', item.model_purpose || 'Unavailable');
     const input = item.input_summary, output = item.output_summary;
     add('Input', input?.query_count != null ? `${input.query_count} recorded queries` : 'Unavailable');
@@ -333,14 +345,9 @@ async function trace() {
       if (!shown) add('Details', 'Unavailable');
     }
     detail.append(body); step.append(detail);
-    const children = doc.createElement('div'); children.className = 'timeline-children'; step.append(children);
-    nodes.set(item.id, {step, children, parent: item.parent_id});
+    nodes.set(item.id, step);
   }
-  for (const item of entries) {
-    const node = nodes.get(item.id), parent = nodes.get(node.parent);
-    if (parent && parent !== node && entries.findIndex(entry => entry.id === node.parent) < entries.findIndex(entry => entry.id === item.id)) parent.children.append(node.step);
-    else timeline.append(node.step);
-  }
+  for (const item of entries) timeline.append(nodes.get(item.id));
   sections[3].querySelector('.subtle').textContent = `Selected ${ val(e.selected_candidate_id) } · Delivered ${ val(e.delivered_result_id) }`;
   for (const c of e.candidates || []) {
     const candidate = doc.createElement('div');
