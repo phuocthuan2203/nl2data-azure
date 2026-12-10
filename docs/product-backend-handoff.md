@@ -141,7 +141,7 @@ Product dùng managed identity cho Azure AI, Search và PostgreSQL. `NL2DATA_APP
 | `azure-experiment-ai` | Hai deployment được duyệt tồn tại, model/version và GlobalStandard khớp cấu hình giá. |
 | `azure-experiment-search` | Free, hai index project `nl2data-financial-v1` và `nl2data-financial-r2`; chưa xác minh readback bằng identity product. |
 | `azure-experiment-gremlin` | Database `nl2data`, graph `nl2data-financial` tồn tại; chưa xác minh readback hoặc secret reference runtime. |
-| `azure-experiment-api-mi` | Có AcrPull, OpenAI User và quyền đọc hai Google secret riêng; chưa có Search Index Data Reader. |
+| `azure-experiment-api-mi` | Có AcrPull, OpenAI User và quyền đọc hai Google secret riêng; đã được cấp Search Index Data Reader giới hạn ở index `nl2data-financial-r2`; chưa kiểm thử data plane bằng managed identity. |
 
 Chưa tạo Container App, database, image ACR hoặc DNS. Trước deployment cần: xác minh credit còn lại và license/privacy Financial; backup và cấp quyền operator Entra để tạo product DB, Financial DB và role read-only; đưa Financial snapshot vào database nghiệp vụ rồi kiểm chứng manifest; thiết lập quyền Search reader được phê duyệt và Key Vault reference hợp lệ cho Gremlin; kiểm chứng Easy Auth và custom domain. [BIRD Mini-Dev](https://huggingface.co/datasets/birdsql/bird_mini_dev/blob/main/README.md) công bố CC BY-SA 4.0 cho dataset card, nhưng điều đó chưa xác minh đầy đủ quyền sử dụng codebook và privacy của Financial. Không mở đăng ký công khai.
 
@@ -150,3 +150,9 @@ Chưa tạo Container App, database, image ACR hoặc DNS. Trước deployment c
 Rollback dự kiến: giữ app nội bộ hoặc ngừng revision mới; chỉ xóa app/revision và product DB được tạo riêng sau khi backup và owner xác nhận không còn dữ liệu cần giữ. Không xóa environment, ACR, PostgreSQL server, Search, Cosmos, AI hoặc resource nghiên cứu dùng chung. Ghi inventory thực tế và dọn các resource deployment riêng trước 10/01/2027.
 
 Ước lượng tham khảo: một replica 0,5 vCPU/1 GiB chạy active liên tục 30 ngày tại Korea Central có compute khoảng 38,88 USD trước free grant, hoặc 33,48 USD nếu toàn bộ free grant còn trống; chưa gồm request, PostgreSQL, storage, ACR, Cosmos, Search, network, logging, thuế và AI. Đây không phải dự toán tổng hay xác nhận còn đủ credit. Rate tham khảo từ [Azure Retail Prices API](https://prices.azure.com/api/retail/prices), cách tính free grant từ [Container Apps billing](https://learn.microsoft.com/azure/container-apps/billing).
+
+### Cập nhật triển khai ngày 2026-12-10
+
+- Owner đã duyệt và Azure đã xác minh role `Search Index Data Reader` cho `azure-experiment-api-mi`, chỉ ở index `nl2data-financial-r2`. Role assignment ID: `33ec9a4d-b13e-470c-9c90-58d11d4b36c0`; xóa assignment này khi teardown. Data-plane access chưa được kiểm thử bằng managed identity.
+- Image commit `91380cd187417801984bac08fe1525f129149666` đã publish vào `azureexperimente72.azurecr.io/nl2data-product`; ACR xác nhận digest `sha256:57bf0d3200cb2c9ae985658fc9aff4f4ec73ea8524b2dc9e8c43a276e84706df`. Khi triển khai, tham chiếu bằng digest để tránh tag thay đổi; xóa image khi teardown.
+- Owner xác nhận credit còn 97 USD, hết hạn 2027-10-16; deadline teardown vẫn trước 2027-01-10. PostgreSQL, dữ liệu Financial và chi phí vận hành tiếp tục do T1, T2 và T4 xác minh.
