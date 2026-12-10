@@ -130,7 +130,12 @@ def create_app(*, product_ui_router=None):
     source_version = source_fingerprint()
 
     def models(recorder, parent_span_id=None):
-        return AzureModels(client, recorder, max_attempts=2, timeout=30,
+        if runtime_mode == "product":
+            from app.product.evidence.model import ProductEvidenceModels
+            model_class = ProductEvidenceModels
+        else:
+            model_class = AzureModels
+        return model_class(client, recorder, max_attempts=2, timeout=30,
                            implementation_version=source_version, parent_span_id=parent_span_id,
                            record_response_model=runtime_mode == "product")
 
