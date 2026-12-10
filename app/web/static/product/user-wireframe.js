@@ -1,5 +1,5 @@
 'use strict';
-let me, selected, timer, pending, supported;
+let me, selected, timer, pending, supported, currentRun;
 const engineOptionTemplate = document.querySelector('#question-form .engine').cloneNode(true);
 function screen(name) {
   $('error-status').hidden = true;
@@ -18,23 +18,49 @@ async function refresh() {
   me = await api('/api/me');
   document.querySelector('.sidebar-bottom strong').textContent = `${ me.credits } question credits left`;
 }
-async function history(offset = 0) {
+let historyNext = 0, historyLoading = false, historyGeneration = 0;
+const historySeen = new Set();
+async function history(reset = false) {
   const target = $('sessions');
-  target.replaceChildren();
-  const size = 5, page = await api(`/api/runs?limit=${size}&offset=${offset}`);
-  for (const item of page.items) {
-    const b = button('', () => openRun(item.run_id, item.question, item.engine), 'session');
-    b.dataset.run = item.run_id;
-    b.classList.toggle('active', selected === item.run_id);
-    b.setAttribute('aria-pressed', String(selected === item.run_id));
-    b.title = item.question;
-    b.append(el('strong', item.question), el('span', `${ item.engine } · ${ item.status }`));
-    target.append(b);
+  if (historyLoading) return;
+  if (reset) { historyNext = 0; historySeen.clear(); target.replaceChildren(); historyGeneration++; }
+  if (historyNext == null) return;
+  historyLoading = true;
+  const offset = historyNext, generation = historyGeneration;
+  let loaded = false;
+  const status = el('p', 'Loading sessions…', 'hint'); status.setAttribute('role', 'status'); target.append(status);
+  try {
+    const page = await api(`/api/runs?limit=20&offset=${offset}`);
+    if (generation !== historyGeneration) return;
+    status.remove();
+    for (const item of page.items) {
+      if (historySeen.has(item.run_id)) continue;
+      historySeen.add(item.run_id);
+      const b = button('', () => openRun(item.run_id, item.question, item.engine), 'session');
+      b.dataset.run = item.run_id;
+      b.classList.toggle('active', selected === item.run_id);
+      b.setAttribute('aria-pressed', String(selected === item.run_id));
+      b.title = item.question;
+      b.append(el('strong', item.question), el('span', `${ item.engine } · ${ item.status }`));
+      target.append(b);
+    }
+    historyNext = page.next_offset === offset ? null : page.next_offset;
+    loaded = true;
+    if (!historySeen.size && historyNext == null) target.append(el('p', 'No sessions yet.', 'hint'));
+  } catch (error) {
+    status.textContent = 'Could not load sessions. ';
+    const retry = button('Retry', () => { status.remove(); return history(); }, 'account');
+    status.append(retry);
+  } finally {
+    historyLoading = false;
+    if (loaded && historyNext != null && target.clientHeight > 0 && target.scrollHeight <= target.clientHeight) queueMicrotask(() => history());
   }
-  if (!page.items.length) target.append(el('p', 'No sessions yet.', 'hint'));
-  if (offset) target.append(button('Previous', () => history(Math.max(0, offset - size)), 'btn'));
-  if (page.next_offset != null) target.append(button('Next', () => history(page.next_offset), 'btn'));
 }
+$('sessions').addEventListener('scroll', () => {
+  const target = $('sessions');
+  if (target.scrollHeight - target.scrollTop - target.clientHeight < 100 && !target.querySelector('[role=status]')) history();
+});
+
 async function compose() {
   selected = null;
   screen('compose');
@@ -154,7 +180,10 @@ async function openRun(id, question, engine) {
       const r = await api(`/api/runs/${ id }`);
       if (selected !== id || $('result').hidden)
         return;
-      $('result-status').replaceChildren(el('span', r.status, 'status'));
+      const outcomeLabels = {ANSWERED: 'Answered', NEEDS_CLARIFICATION: 'Needs clarification', REFUSED: 'Refused', FAILED: 'Failed'};
+      const outcome = outcomeLabels[r.outcome_category] || (r.status === 'WAITING' ? 'Needs clarification' : r.status === 'FAILED' ? 'Failed' : r.terminal_action === 'REFUSE' ? 'Refused' : r.terminal_action === 'ANSWER' ? 'Answered' : r.status);
+      currentRun = r;
+      $('result-status').replaceChildren(el('span', outcome, 'status'));
       content.replaceChildren();
       if (r.status === 'WAITING') {
         const notice = el('div', null, 'notice warn');
@@ -194,6 +223,10 @@ async function openRun(id, question, engine) {
         notice.append(el('strong', 'Working on your question'), el('p', 'Status updates will appear here. You can return to this session from the sidebar.'));
         content.append(notice);
         timer = setTimeout(update, 2500);
+      } else if (r.outcome_category === 'NEEDS_CLARIFICATION') {
+        const notice = el('div', null, 'notice warn');
+        notice.append(el('strong', 'Further clarification is required'), el('p', r.response?.message || r.outcome_reason || 'Unavailable'));
+        content.append(notice);
       } else if (r.status === 'FAILED' || r.terminal_action === 'REFUSE') {
         const notice = el('div', null, r.status === 'FAILED' ? 'notice error' : 'notice warn');
         notice.append(el('strong', r.status === 'FAILED' ? 'We could not complete this question' : 'This request cannot be completed'), el('p', r.error?.message || r.response?.message || r.outcome_reason || 'Unavailable'));
@@ -276,6 +309,28 @@ async function trace() {
     ][i] } · ${ val(times[i]) } s`));
   });
   const timeline = sections[2].querySelector('.timeline');
+  const fallbackCategory = currentRun?.outcome_category || (currentRun?.status === 'FAILED' ? 'FAILED' : currentRun?.terminal_action === 'REFUSE' ? 'REFUSED' : null);
+  const recordedOutcome = e.outcome_summary || (fallbackCategory === 'FAILED' || fallbackCategory === 'REFUSED' ? {category: fallbackCategory, reason: currentRun.error?.message || currentRun.response?.message || currentRun.outcome_reason} : null);
+  const category = recordedOutcome?.category;
+  const terminalCategory = currentRun?.outcome_category || (currentRun?.status === 'FAILED' ? 'FAILED' : currentRun?.terminal_action === 'REFUSE' ? 'REFUSED' : null);
+  if ((category === 'FAILED' || category === 'REFUSED') && category === terminalCategory) {
+    const summary = doc.createElement('div'); summary.className = 'outcome-summary';
+    const title = doc.createElement('strong'); title.textContent = `Outcome: ${category === 'FAILED' ? 'Failed' : 'Refused'}`; summary.append(title);
+    for (const [label, field] of [['Component', 'component'], ['Reason', 'reason']]) if (recordedOutcome[field]) {
+      const line = doc.createElement('p'); line.textContent = `${label}: ${recordedOutcome[field]}`; summary.append(line);
+    }
+    const terminal = (recordedOutcome.supporting_evidence || []).find(item => item.disposition === 'terminal' && item.span_id === recordedOutcome.span_id);
+    const target = (e.timeline || []).find(entry => entry.id === recordedOutcome.span_id);
+    if (target && terminal) {
+      const matches = (target.events || []).map((event, index) => ({event, index})).filter(({event}) =>
+        event.kind === terminal.kind && Object.entries(terminal.data || {}).every(([key, value]) => JSON.stringify(event.data?.[key]) === JSON.stringify(value)));
+      const navigate = doc.createElement('button'); navigate.type = 'button'; navigate.textContent = 'View relevant step';
+      navigate.dataset.targetSpan = target.id;
+      if (matches.length === 1) navigate.dataset.eventIndex = String(matches[0].index);
+      summary.append(navigate);
+    }
+    timeline.before(summary);
+  }
   timeline.classList.add('bounded-timeline');
   timeline.tabIndex = 0;
   timeline.setAttribute('aria-label', 'Scrollable execution timeline');
@@ -285,9 +340,10 @@ async function trace() {
     empty.textContent = 'Timeline evidence is unavailable for this run.';
     timeline.append(empty);
   }
+  const selectedKnowledge = new Set(entries.flatMap(entry => (entry.events || []).flatMap(event => event.data?.selected_ids || [])));
   const nodes = new Map();
   for (const item of entries) {
-    const step = doc.createElement('div'); step.className = 'step';
+    const step = doc.createElement('div'); step.className = 'step'; step.dataset.spanId = item.id;
     const head = doc.createElement('div'); head.className = 'step-head';
     const name = doc.createElement('span'); name.className = 'op'; name.textContent = item.component || 'Recorded operation';
     const duration = doc.createElement('span'); duration.className = 'duration';
@@ -337,6 +393,7 @@ async function trace() {
       add('Attempt duration and estimated cost', `${readableDuration(attempt.duration_ms)} · ${decimalCurrency(attempt.estimated_cost)}`);
     }
     for (const event of item.events || []) {
+      const eventStart = body.childNodes.length;
       const data = event.data || {};
       const labels = {retrieved_ids:'Retrieved knowledge IDs', selected_ids:'Selected knowledge IDs', reused_ids:'Reused knowledge IDs', relations:'Recorded relationship types', recorded_path_count:'Recorded paths', verdict:'Verdict', decision:'Decision', action:'Action', status:'Status', attempt:'Iteration or attempt', source:'Correction source', candidate_id:'Candidate', result_id:'Result', queries:'Recorded retrieval queries', input_fields:'Recorded input fields', input_knowledge_ids:'Knowledge IDs supplied to model', requirement_count:'Requirement count', public_sql:'Public SQL', invocation_id:'Invocation'};
       const heading = doc.createElement('strong'); heading.textContent = (event.kind || 'Recorded event').replaceAll('_', ' '); body.append(heading);
@@ -345,13 +402,17 @@ async function trace() {
         const v = data[key];
         if (v != null && (!Array.isArray(v) || v.length)) { add(label, Array.isArray(v) ? v.join(', ') : String(v)); shown = true; }
       }
-      for (const [key, label] of [['items', 'Retrieved knowledge'], ['selected_items', 'Selected knowledge']]) {
-        for (const knowledge of Array.isArray(data[key]) ? data[key] : []) {
-          const heading = doc.createElement('p'); heading.textContent = `${label}: ${knowledge.id || 'Unavailable'} · ${knowledge.title || 'Title unavailable'}`; body.append(heading);
-          if (knowledge.statement != null) add('Statement', knowledge.statement);
-          if (knowledge.source != null) add('Source', `${knowledge.source}${knowledge.source_version ? ' · ' + knowledge.source_version : ''}`);
-          if (knowledge.score != null) add('Relevance score', String(knowledge.score));
-          if (knowledge.rank != null) add('Rank', String(knowledge.rank));
+      for (const [idsKey, itemsKey, label] of [['retrieved_ids', 'items', 'Retrieved knowledge'], ['selected_ids', 'selected_items', 'Selected knowledge']]) {
+        const items = Array.isArray(data[itemsKey]) ? data[itemsKey] : [];
+        const ids = [...new Set([...(Array.isArray(data[idsKey]) ? data[idsKey] : []), ...items.map(value => value.id).filter(Boolean)])];
+        for (const id of ids) {
+          const knowledge = items.find(value => value.id === id) || {};
+          const heading = doc.createElement('p'); heading.textContent = `${label}: ${id} · ${knowledge.title || 'Title unavailable'}`; body.append(heading);
+          add('Statement', knowledge.statement ?? 'Unavailable');
+          add('Source', knowledge.source ? `${knowledge.source}${knowledge.source_version ? ' · ' + knowledge.source_version : ''}` : 'Unavailable');
+          add('Rank', knowledge.rank == null ? 'Unavailable' : String(knowledge.rank));
+          add('Relevance score', knowledge.score == null ? 'Unavailable' : Number(knowledge.score).toLocaleString('en-US', {maximumSignificantDigits: 6}));
+          add('Selection', idsKey === 'selected_ids' ? 'Selected' : selectedKnowledge.has(id) ? 'Selected' : 'Not recorded as selected');
           shown = true;
         }
       }
@@ -363,6 +424,9 @@ async function trace() {
         shown = true;
       }
       if (!shown) add('Details', 'Unavailable');
+      const eventNode = doc.createElement('div'); eventNode.className = 'event-record';
+      while (body.childNodes.length > eventStart) eventNode.append(body.childNodes[eventStart]);
+      body.append(eventNode);
     }
     detail.append(body); step.append(detail);
     nodes.set(item.id, step);
@@ -412,6 +476,18 @@ async function trace() {
   }
   const frame = $('evidence-frame');
   frame.onload = () => {
+    const frameDoc = frame.contentDocument;
+    const navigate = frameDoc?.querySelector('.outcome-summary button[data-target-span]');
+    if (navigate) navigate.addEventListener('click', () => {
+      const timeline = frameDoc.querySelector('.bounded-timeline');
+      const step = [...timeline.querySelectorAll('.step')].find(node => node.dataset.spanId === navigate.dataset.targetSpan);
+      if (!step) return;
+      const details = step.querySelector('details'); if (details) details.open = true;
+      timeline.querySelectorAll('.outcome-highlight').forEach(node => node.classList.remove('outcome-highlight'));
+      const event = navigate.dataset.eventIndex != null ? step.querySelectorAll('.event-record')[Number(navigate.dataset.eventIndex)] : null;
+      (event || step).classList.add('outcome-highlight');
+      timeline.scrollTop += (event || step).getBoundingClientRect().top - timeline.getBoundingClientRect().top - 12;
+    });
     const resize = () => {
       if (frame.contentDocument?.body)
         frame.style.height = Math.ceil(frame.contentDocument.body.getBoundingClientRect().height) + 'px';
@@ -452,7 +528,15 @@ $('question-form').onsubmit = async event => {
     pending = null;
     await openRun(r.run_id, question, engine);
     await refresh();
-    await history();
+    if (!historySeen.has(r.run_id)) {
+      const list = $('sessions'), before = list.scrollHeight, top = list.scrollTop;
+      const empty = [...list.children].find(node => node.textContent === 'No sessions yet.'); if (empty) empty.remove();
+      const entry = button('', () => openRun(r.run_id, question, engine), 'session active');
+      entry.dataset.run = r.run_id; entry.title = question; entry.setAttribute('aria-pressed', 'true');
+      entry.append(el('strong', question), el('span', `${engine} · ${r.status || 'QUEUED'}`));
+      historySeen.add(r.run_id); list.prepend(entry);
+      if (top > 0) list.scrollTop = top + list.scrollHeight - before;
+    }
   } catch (e) {
     showError(e);
   } finally {
@@ -466,6 +550,7 @@ $('new-question').onclick = () => {
 $('sidebar-toggle').onclick = () => {
   const open = $('sidebar').classList.toggle('open');
   $('sidebar-toggle').setAttribute('aria-expanded', String(open));
+  if (open && $('sessions').scrollHeight <= $('sessions').clientHeight) history();
 };
 $('account-button').onclick = async () => {
   screen('account-panel');
