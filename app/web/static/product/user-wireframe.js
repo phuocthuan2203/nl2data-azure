@@ -309,8 +309,28 @@ async function trace() {
     add('Ended', item.ended_at || 'Unavailable');
     add('Model purpose', item.model_purpose || 'Unavailable');
     const input = item.input_summary, output = item.output_summary;
-    add('Input', input?.query_count != null ? `${input.query_count} recorded queries` : 'Unavailable');
-    add('Output', output?.retrieved_count != null ? `${output.retrieved_count} knowledge IDs retrieved` : output?.selected_count != null ? `${output.selected_count} knowledge IDs selected` : 'Unavailable');
+    if (item.operation === 'product.model_summary') {
+      const inputParts = [];
+      if (input?.question) inputParts.push(`Question: ${input.question}`);
+      if (input?.intent) inputParts.push(`Intent: ${input.intent}`);
+      if (input?.knowledge_needs?.length) inputParts.push(`Knowledge needs: ${input.knowledge_needs.join(', ')}`);
+      if (input?.sql) inputParts.push(`Validation SQL: ${input.sql}`);
+      if (input?.execution_status) inputParts.push(`Execution status: ${input.execution_status}`);
+      if (input?.knowledge_ids?.length) inputParts.push(`Knowledge: ${input.knowledge_ids.join(', ')}`);
+      if (input?.fields?.length) inputParts.push(`Recorded fields: ${input.fields.join(', ')}`);
+      const outputParts = [];
+      if (output?.decision) outputParts.push(`Decision: ${output.decision}`);
+      if (output?.intent) outputParts.push(`Intent: ${output.intent}`);
+      if (output?.knowledge_needs?.length) outputParts.push(`Knowledge needs: ${output.knowledge_needs.join(', ')}`);
+      if (output?.sql) outputParts.push(`Public SQL: ${output.sql}`);
+      if (output?.requirement_count != null) outputParts.push(`Requirements: ${output.requirement_count}`);
+      if (output?.requirement_status_counts && Object.keys(output.requirement_status_counts).length) outputParts.push(`Validation: ${Object.entries(output.requirement_status_counts).map(([status, count]) => `${status} ${count}`).join(', ')}`);
+      add('Input', inputParts.join(' · ') || 'Unavailable');
+      add('Output', outputParts.join(' · ') || 'Unavailable');
+    } else {
+      add('Input', input?.query_count != null ? `${input.query_count} recorded queries` : 'Unavailable');
+      add('Output', output?.retrieved_count != null ? `${output.retrieved_count} knowledge IDs retrieved` : output?.selected_count != null ? `${output.selected_count} knowledge IDs selected` : 'Unavailable');
+    }
     for (const attempt of (e.usage || []).filter(usage => usage.span_id === item.id)) {
       add('Model attempt', [attempt.purpose || 'Purpose unavailable', attempt.model || 'Model unavailable', attempt.status || 'Status unavailable'].join(' · '));
       add('Tokens', `Input ${attempt.input_tokens == null ? '—' : Number(attempt.input_tokens).toLocaleString('en-US')} · Output ${attempt.output_tokens == null ? '—' : Number(attempt.output_tokens).toLocaleString('en-US')} · Cached ${attempt.cached_tokens == null ? '—' : Number(attempt.cached_tokens).toLocaleString('en-US')}`);

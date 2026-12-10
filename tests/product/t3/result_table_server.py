@@ -32,6 +32,19 @@ class Handler(BaseHTTPRequestHandler):
                     {"id": str(i), "parent_id": "0" if i == 2 else None, "sequence": i + 1, "started_at": f"2026-12-10T00:00:{i:02d}Z", "component": "Proposed workflow" if i == 0 else "Interpreter" if i == 1 else "SQL execution" if i == 2 else "Graph retrieval", "responsibility": "Recorded responsibility", "status": "success", "duration_ms": 16.781000000000002 if i == 1 else 0.10369205847382545 if i == 2 else 1200, "events": [{"kind": "graph_retrieval", "data": {"selected_ids": ["K012"], "relations": ["DEPENDS_ON"], "recorded_path_count": 1, "queries": ["count customers"], "selected_items": [{"id": "K012", "title": "Customer count", "statement": "Count customers.", "source": "Release", "source_version": "v1", "score": 0.005}], "knowledge_edges": [{"source_id": "K012", "target_id": "K013", "relation": "DEPENDS_ON"}], "input_fields": ["question", "schema"], "input_knowledge_ids": ["K012"]}}]} for i in range(18 if "Proposed" in path else 4)], "spans": [], "usage": [{"model": "test-model", "status": "success",
                            "input_tokens": 10, "output_tokens": None, "duration_ms": 1200,
                            "invocation_id": "example", "span_id": "1", "purpose": "Interpret the question", "kind": "chat", "estimated_cost": "0.00000003"}], "candidates": []}
+                payload["timeline"][1].update({
+                    "operation": "product.model_summary",
+                    "input_summary": {"question": "How many accounts?", "intent": "count accounts",
+                                      "knowledge_needs": ["account count"], "knowledge_ids": ["K012"],
+                                      "fields": ["question", "schema"], "sql": "SELECT count(*)",
+                                      "execution_status": "SUCCESS"},
+                    "output_summary": {"decision": "ACCEPT", "intent": "count accounts",
+                                       "knowledge_needs": ["account count"], "sql": "SELECT count(*)",
+                                       "requirement_count": 1,
+                                       "requirement_status_counts": {"SUPPORTED": 1}},
+                })
+                payload["timeline"][3].update({"operation": "product.model_summary",
+                                               "input_summary": None, "output_summary": None})
             elif path in {"/api/runs/Baseline/usage", "/api/runs/Proposed/usage"}:
                 payload = {"usage": {}, "cost": {"known_subtotal_usd": 0.00000003,
                            "currency": "USD", "completeness": "complete"},
