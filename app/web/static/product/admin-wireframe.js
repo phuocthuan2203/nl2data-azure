@@ -83,16 +83,29 @@ async function loadUsers() {
 }
 function renderUsers() {
   const search = $('user-search').value.trim().toLowerCase(), filter = $('user-filter').value;
-  const list = usersData.filter(u => `${u.display_name || ''} ${u.email || ''}`.toLowerCase().includes(search) && (filter === 'All statuses' || filter === 'Active' && u.status === 'ACTIVE' || filter === 'Suspended' && u.status === 'DISABLED'));
+  const list = usersData.filter(u => `${u.display_name || ''} ${u.email || ''}`.toLowerCase().includes(search) && (filter === 'All statuses' || filter === 'Pending approval' && u.status === 'PENDING' || filter === 'Active' && u.status === 'ACTIVE' || filter === 'Suspended' && u.status === 'DISABLED'));
   const body = $('user-rows');
   body.replaceChildren();
   for (const u of list) {
     const tr = el('tr'), name = el('td'), strong = el('strong', u.display_name || 'Unavailable'), email = el('span', u.email, 'label');
     name.append(strong, el('br'), email);
-    const role = el('td', u.role), status = el('td'), badge = el('span', u.status, u.status === 'ACTIVE' ? 'status' : 'status warn');
+    const role = el('td', u.role), status = el('td');
+    const label = u.status === 'PENDING' ? 'Pending approval' : u.status === 'ACTIVE' && u.role === 'USER' ? 'Approved' : u.status;
+    const badge = el('span', label, u.status === 'ACTIVE' ? 'status' : 'status warn');
     status.append(badge);
     const credits = el('td', u.credits, 'num'), action = el('td');
     action.append(button('View', () => openUser(u), 'link user-open'));
+    if (u.role === 'USER' && ['PENDING', 'ACTIVE'].includes(u.status)) {
+      const approve = u.status === 'PENDING';
+      const change = button(approve ? 'Approve' : 'Revoke access', async () => {
+        await api('/api/admin/users/' + encodeURIComponent(u.id), {
+          method: 'PATCH', body: JSON.stringify({status: approve ? 'ACTIVE' : 'PENDING'})
+        });
+        await loadUsers();
+      }, 'link');
+      change.style.marginLeft = '12px';
+      action.append(change);
+    }
     tr.append(name, role, status, credits, action);
     body.append(tr);
   }
@@ -175,7 +188,7 @@ $('edit-account').onclick = () => {
   }
   $('account-dialog').querySelector('.muted').textContent = currentUser.email;
   $('role').value = currentUser.role === 'ADMIN' ? 'Admin' : 'User';
-  $('account-status').value = currentUser.status === 'ACTIVE' ? 'Active' : 'Suspended';
+  $('account-status').value = currentUser.status === 'PENDING' ? 'Pending approval' : currentUser.status === 'ACTIVE' ? 'Active' : 'Suspended';
   $('account-status').options[0].disabled = currentUser.status === 'DISABLED';
   $('account-result').textContent = '';
   $('account-dialog').showModal();
@@ -185,12 +198,14 @@ $('account-form').onsubmit = async e => {
   if (!confirm('Apply this role and status change?'))
     return;
   try {
+    const role = $('role').value === 'Admin' ? 'ADMIN' : 'USER';
+    const status = $('account-status').value === 'Pending approval' ? 'PENDING' : $('account-status').value === 'Active' ? 'ACTIVE' : 'DISABLED';
+    const changes = {};
+    if (role !== currentUser.role) changes.role = role;
+    if (status !== currentUser.status) changes.status = status;
     currentUser = await api('/api/admin/users/' + currentUser.id, {
       method: 'PATCH',
-      body: JSON.stringify({
-        role: $('role').value === 'Admin' ? 'ADMIN' : 'USER',
-        status: $('account-status').value === 'Active' ? 'ACTIVE' : 'DISABLED'
-      })
+      body: JSON.stringify(changes)
     });
     await loadUsers();
     openUser(currentUser);

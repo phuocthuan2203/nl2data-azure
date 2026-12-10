@@ -14,10 +14,26 @@ function screen(name) {
   $('sidebar-toggle').setAttribute('aria-expanded', 'false');
   document.querySelector('.main').scrollTo(0, 0);
 }
-async function refresh() {
-  me = await api('/api/me');
-  document.querySelector('.sidebar-bottom strong').textContent = `${ me.credits } question credits left`;
+let approvalTimer;
+function updateApproval() {
+  clearTimeout(approvalTimer);
+  const notice = $('approval-notice'), submit = $('question-form').querySelector('[type=submit]');
+  const pending = me?.status === 'PENDING', approved = me?.status === 'ACTIVE';
+  notice.hidden = approved;
+  notice.textContent = pending ? 'Your account is pending approval. You can submit questions once an administrator approves your access.' : 'Your account access is unavailable.';
+  submit.disabled = !approved || !supported?.engines?.length || !supported?.profiles?.length;
+  if (pending) approvalTimer = setTimeout(() => refresh().catch(showError), 15000);
 }
+async function refresh() {
+  try {
+    me = await api('/api/me');
+    document.querySelector('.sidebar-bottom strong').textContent = `${ me.credits } question credits left`;
+    updateApproval();
+  } catch (error) {
+    me = null; updateApproval(); throw error;
+  }
+}
+
 let historyNext = 0, historyLoading = false, historyGeneration = 0;
 const historySeen = new Set();
 async function history(reset = false) {
@@ -80,7 +96,7 @@ async function compose() {
     label.lastChild.textContent = ' ' + name;
     container.append(label);
   });
-  $('question-form').querySelector('[type=submit]').disabled = !supported.engines.length || !supported.profiles.length;
+  updateApproval();
   if (!supported.engines.length || !supported.profiles.length)
     showError(new Error('No engine or profile is currently available.'));
 }
@@ -503,6 +519,8 @@ $('question-form').onsubmit = async event => {
   const submit = event.currentTarget.querySelector('[type=submit]');
   if (submit.disabled)
     return;
+  try { await refresh(); } catch (e) { showError(e); return; }
+  if (me?.status !== 'ACTIVE') return;
   const question = $('question').value.trim();
   if (!question)
     return;
@@ -545,8 +563,11 @@ $('question-form').onsubmit = async event => {
 };
 $('new-question').onclick = () => {
   $('question').value = '';
-  compose().then(() => $('question').focus()).catch(showError);
+  refresh().then(compose).then(() => $('question').focus()).catch(showError);
 };
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refresh().catch(showError);
+});
 $('sidebar-toggle').onclick = () => {
   const open = $('sidebar').classList.toggle('open');
   $('sidebar-toggle').setAttribute('aria-expanded', String(open));
