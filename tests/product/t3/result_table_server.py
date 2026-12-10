@@ -1,0 +1,56 @@
+"""Loopback-only synthetic API for the Chrome result-table test."""
+
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+WEB = Path(__file__).resolve().parents[3] / "app" / "web"
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/product/user":
+            data = (WEB / "templates/product/user.html").read_bytes()
+            mime = "text/html"
+        elif path in {"/product-assets/wireframe-common.js", "/product-assets/user-wireframe.js"}:
+            data = (WEB / "static/product" / path.rsplit("/", 1)[-1]).read_bytes()
+            mime = "text/javascript"
+        else:
+            if path == "/api/me":
+                payload = {"role": "USER", "credits": 3}
+            elif path == "/api/runs/engines":
+                payload = {"engines": ["Baseline", "Proposed"], "profiles": ["interactive"]}
+            elif path == "/api/runs":
+                payload = {"items": [
+                    {"run_id": name, "engine": name, "question": "Test", "status": "COMPLETED"}
+                    for name in ("Baseline", "Proposed")
+                ]}
+            elif path in {"/api/runs/Baseline/result", "/api/runs/Proposed/result"}:
+                payload = {"result": {
+                    "columns": [{"name": "District"}, {"name": "Value"}],
+                    "rows": [[{"value": f"District {i}"}, {"value": f"value {i}"}]
+                             for i in range(40)],
+                    "row_count": 40,
+                    "is_complete": True,
+                }}
+            elif path in {"/api/runs/Baseline", "/api/runs/Proposed"}:
+                payload = {"status": "COMPLETED", "terminal_action": "ANSWER", "response": {
+                    "message": "Answer", "delivered_result_id": "result"
+                }}
+            else:
+                self.send_error(404)
+                return
+            data = json.dumps(payload).encode()
+            mime = "application/json"
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *_args):
+        pass
+
+
+if __name__ == "__main__":
+    HTTPServer(("127.0.0.1", 19321), Handler).serve_forever()

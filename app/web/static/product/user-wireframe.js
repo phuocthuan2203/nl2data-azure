@@ -63,22 +63,76 @@ function sectionTitle(title) {
   h.append(el('h2', title));
   return h;
 }
-function resultPages(result) {
-  const host = el('div'); let page = 0;
+function resultPages(result, heading) {
+  const host = el('div');
+  const size = 10, count = result.rows.length;
+  const headers = result.columns.map(column => column.name);
+  const rows = result.rows.map(row => row.map(cell => cell.value));
+  const countLabel = `${count} available ${count === 1 ? 'row' : 'rows'}`;
+  let page = 0;
+
+  if (count > size) {
+    const dialog = el('dialog', null, 'result-modal');
+    dialog.setAttribute('aria-labelledby', 'result-modal-title');
+    dialog.setAttribute('aria-describedby', 'result-modal-description');
+    const shell = el('div', null, 'result-modal-shell');
+    const modalHead = el('div', null, 'result-modal-head');
+    const title = el('div'), modalTitle = el('h2', 'All available rows');
+    modalTitle.id = 'result-modal-title';
+    const description = el('p', countLabel + (result.is_complete ? '' : ' · Result is incomplete.'));
+    description.id = 'result-modal-description';
+    title.append(modalTitle, description);
+    const close = button('Close', () => dialog.close());
+    close.setAttribute('aria-label', 'Close all rows');
+    modalHead.append(title, close);
+    const scroll = table(headers, rows);
+    scroll.classList.add('result-modal-scroll');
+    scroll.tabIndex = 0;
+    scroll.setAttribute('aria-label', 'All available result rows');
+    shell.append(modalHead, scroll);
+    dialog.append(shell);
+    const viewAll = button('View all', () => {
+      dialog.showModal();
+      document.body.classList.add('result-modal-open');
+      close.focus();
+    });
+    dialog.addEventListener('close', () => {
+      document.body.classList.remove('result-modal-open');
+      viewAll.focus();
+    });
+    heading.append(viewAll);
+    host.append(dialog);
+  }
+  const pageContent = el('div');
+  host.append(pageContent);
   const draw = () => {
-    const size = 25, pages = Math.max(1, Math.ceil(result.rows.length / size));
-    host.replaceChildren(table(result.columns.map(c => c.name),
-      result.rows.slice(page * size, (page + 1) * size).map(row => row.map(cell => cell.value))));
-    if (pages > 1) {
-      const actions = el('div', null, 'actions');
-      const previous = button('Previous', () => { page--; draw(); }); previous.disabled = page === 0;
-      const next = button('Next', () => { page++; draw(); }); next.disabled = page + 1 >= pages;
-      actions.append(previous, el('span', `Page ${page + 1} of ${pages}`, 'hint'), next);
-      host.append(actions);
+    const pages = Math.ceil(count / size);
+    pageContent.replaceChildren();
+    if (!count) {
+      pageContent.append(el('p', 'No rows available.', 'hint'));
+    } else {
+      pageContent.append(table(headers, rows.slice(page * size, (page + 1) * size)));
     }
+    if (pages > 1) {
+      const actions = el('div', null, 'result-pagination');
+      const previous = button('Previous', () => { page--; draw(); });
+      previous.disabled = page === 0;
+      const next = button('Next', () => { page++; draw(); });
+      next.disabled = page + 1 >= pages;
+      const status = el('span', `Page ${page + 1} of ${pages} · ${countLabel}`, 'hint');
+      status.setAttribute('aria-live', 'polite');
+      actions.append(previous, status, next);
+      pageContent.append(actions);
+    } else {
+      pageContent.append(el('p', countLabel, 'hint'));
+    }
+    if (!result.is_complete)
+      pageContent.append(el('p', 'Result is incomplete; additional rows may be unavailable.', 'hint'));
   };
-  draw(); return host;
+  draw();
+  return host;
 }
+
 async function openRun(id, question, engine) {
   selected = id;
   screen('result');
@@ -149,10 +203,7 @@ async function openRun(id, question, engine) {
         if (r.response?.delivered_result_id) {
           const result = (await api(`/api/runs/${ id }/result`)).result;
           const head = sectionTitle('Results');
-          head.append(el('span', `${ result.row_count } rows`, 'hint'));
-          content.append(head, resultPages(result));
-          if (!result.is_complete)
-            content.append(el('p', 'Incomplete result.', 'hint'));
+          content.append(head, resultPages(result, head));
         }
       }
     } catch (e) {
