@@ -74,7 +74,7 @@ def _ids(value):
     return [item for item in value if isinstance(item, str) and _ID.fullmatch(item)][:100] if isinstance(value, (list, tuple)) else []
 
 
-_SAFE_QUERY_WORDS = frozenset(['account', 'accounts', 'client', 'clients', 'customer', 'customers', 'loan', 'loans', 'transaction', 'transactions', 'bank', 'financial', 'number', 'count', 'total', 'of', 'the', 'a', 'an', 'and', 'or', 'for', 'in', 'by', 'how', 'many', 'are', 'is', 'what', 'which', 'with', 'all', 'show', 'give', 'me', 'amount', 'amounts', 'average', 'balance', 'balances', 'sum', 'minimum', 'maximum', 'correction', 'knowledge', 'need', 'interest', 'rate', 'rates', 'payment', 'payments', 'fee', 'fees', 'monthly', 'yearly', 'deposit', 'deposits', 'withdrawal', 'withdrawals', 'district', 'districts', 'region', 'regions', 'status', 'card', 'cards', 'owner', 'owners', 'frequency', 'type', 'duration', 'debit', 'credit'])
+_SAFE_QUERY_WORDS = frozenset(['account', 'accounts', 'client', 'clients', 'customer', 'customers', 'loan', 'loans', 'transaction', 'transactions', 'bank', 'financial', 'number', 'count', 'total', 'of', 'the', 'a', 'an', 'and', 'or', 'for', 'in', 'by', 'how', 'many', 'are', 'is', 'what', 'which', 'with', 'all', 'show', 'give', 'me', 'amount', 'amounts', 'average', 'balance', 'balances', 'sum', 'minimum', 'maximum', 'correction', 'knowledge', 'need', 'interest', 'rate', 'rates', 'payment', 'payments', 'fee', 'fees', 'monthly', 'yearly', 'deposit', 'deposits', 'withdrawal', 'withdrawals', 'district', 'districts', 'region', 'regions', 'status', 'card', 'cards', 'owner', 'owners', 'frequency', 'type', 'duration', 'debit', 'credit', 'initial', 'first', 'last', 'final'])
 
 
 def _safe_queries(queries):
@@ -130,6 +130,20 @@ def _events(span, catalog):
                          'structural_schema', 'business_knowledge', 'retrieval_limits'}
             data['input_fields'] = [field for field in fields if isinstance(field, str) and field in permitted] if isinstance(fields, list) else []
             data['input_knowledge_ids'] = _ids(payload.get('input_knowledge_ids'))
+            for key in ('input_question', 'input_intent', 'intent'):
+                safe = _safe_queries([payload.get(key)])
+                data[key] = safe[0] if safe else None
+            data['knowledge_needs'] = _safe_queries(payload.get('knowledge_needs'))
+            data['input_needs'] = _safe_queries(payload.get('input_needs'))
+            counts = payload.get('requirement_status_counts')
+            allowed = ('SUPPORTED', 'UNMET', 'CONTRADICTED', 'MISSING_EVIDENCE')
+            data['requirement_status_counts'] = ({key: counts[key] for key in allowed
+                if type(counts.get(key)) is int and 0 <= counts[key] <= 1000}
+                if isinstance(counts, dict) else None)
+            input_sql = payload.get('input_sql')
+            data['input_sql'] = safe_sql(input_sql) if isinstance(input_sql, str) else None
+            input_status = payload.get('input_execution_status')
+            data['input_execution_status'] = input_status if input_status in ('SUCCESS', 'SAFETY_REJECTED', 'EXECUTION_ERROR', 'TIMEOUT', 'RESOURCE_LIMIT') else None
             sql = payload.get('public_sql')
             data['public_sql'] = safe_sql(sql) if isinstance(sql, str) else None
         elif event.name == 'knowledge_reused':
@@ -229,6 +243,22 @@ def project_evidence(evidence, raw_spans=None, results=()):
         if any(event['kind'] == 'graph_retrieval' for event in events):
             output_summary = {'selected_count': sum(len(event['data'].get('selected_ids', []))
                 for event in events if event['kind'] == 'graph_retrieval')}
+        if span.operation == 'product.model_summary':
+            summary = next((event['data'] for event in events if event['kind'] == 'model_summary'), None)
+            if summary:
+                if any((summary['input_fields'], summary['input_knowledge_ids'], summary['input_question'],
+                        summary['input_intent'], summary['input_needs'], summary['input_sql'],
+                        summary['input_execution_status'])):
+                    input_summary = {'fields': summary['input_fields'], 'knowledge_ids': summary['input_knowledge_ids'],
+                                     'question': summary['input_question'], 'intent': summary['input_intent'],
+                                     'knowledge_needs': summary['input_needs'], 'sql': summary['input_sql'],
+                                     'execution_status': summary['input_execution_status']}
+                if any((summary['decision'], summary['intent'], summary['knowledge_needs'], summary['public_sql'],
+                        summary['requirement_count'] is not None, summary['requirement_status_counts'])):
+                    output_summary = {'decision': summary['decision'], 'intent': summary['intent'],
+                                      'knowledge_needs': summary['knowledge_needs'], 'sql': summary['public_sql'],
+                                      'requirement_count': summary['requirement_count'],
+                                      'requirement_status_counts': summary['requirement_status_counts']}
         entry = {'id': str(span.span_id), 'parent_id': str(span.parent_span_id) if span.parent_span_id else None,
                  'sequence': index + 1, 'component': name, 'responsibility': responsibility,
                  'operation': span.operation if span.operation in _COMPONENTS else 'other',

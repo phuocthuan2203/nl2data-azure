@@ -3,7 +3,7 @@
 import json
 
 from app.integrations.llm.adapter import AzureModels
-from app.product.evidence.presentation import _ids, safe_sql
+from app.product.evidence.presentation import _ids, _safe_queries, safe_sql
 
 _ALLOWED_DECISIONS = {'answer', 'clarify', 'refuse', 'unavailable', 'PROCEED', 'CLARIFY',
                       'REFUSE', 'ACCEPT', 'REVISE', 'CANNOT_RESOLVE'}
@@ -33,11 +33,34 @@ class ProductEvidenceModels(AzureModels):
         if isinstance(knowledge, dict):
             knowledge = knowledge.get('items')
         input_ids = _ids([item.get('knowledge_id') for item in knowledge if isinstance(item, dict)]) if isinstance(knowledge, list) else []
+        question = input_data.get('question', input_data.get('original_question')) if isinstance(input_data, dict) else None
+        safe_question = _safe_queries([question])
+        input_intent = input_data.get('intent') if isinstance(input_data, dict) else None
+        input_needs = _safe_queries(input_intent.get('knowledge_needs')) if isinstance(input_intent, dict) else []
+        if isinstance(input_intent, dict):
+            input_intent = input_intent.get('intent')
+        safe_input_intent = _safe_queries([input_intent])
+        safe_intent = _safe_queries([output.get('intent')])
+        safe_needs = _safe_queries(output.get('knowledge_needs'))
+        allowed = ('SUPPORTED', 'UNMET', 'CONTRADICTED', 'MISSING_EVIDENCE')
+        statuses = ({status: sum(isinstance(item, dict) and item.get('status') == status for item in requirements)
+                     for status in allowed} if isinstance(requirements, list) else None)
+        input_sql = input_data.get('sql') if isinstance(input_data, dict) else None
+        input_sql = safe_sql(input_sql) if isinstance(input_sql, str) else None
+        execution = input_data.get('execution') if isinstance(input_data, dict) else None
+        execution_status = execution.get('status') if isinstance(execution, dict) else None
+        if execution_status not in ('SUCCESS', 'SAFETY_REJECTED', 'EXECUTION_ERROR', 'TIMEOUT', 'RESOURCE_LIMIT'):
+            execution_status = None
         sql = output.get('sql')
         sql = safe_sql(sql) if isinstance(sql, str) else None
         async with self.recorder.span('product.model_summary', parent_span_id=response.usage.span_id,
                                       attributes={'prompt_id': request.prompt_id}) as span:
             span.event('model_summary', {'decision': decision,
                        'requirement_count': len(requirements) if isinstance(requirements, list) else None,
-                       'input_fields': recorded_fields, 'input_knowledge_ids': input_ids, 'public_sql': sql})
+                       'input_fields': recorded_fields, 'input_knowledge_ids': input_ids,
+                       'input_question': safe_question[0] if safe_question else None,
+                       'input_intent': safe_input_intent[0] if safe_input_intent else None, 'input_needs': input_needs,
+                       'input_sql': input_sql, 'input_execution_status': execution_status,
+                       'intent': safe_intent[0] if safe_intent else None,
+                       'knowledge_needs': safe_needs, 'requirement_status_counts': statuses, 'public_sql': sql})
         return response
