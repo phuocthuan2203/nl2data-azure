@@ -185,3 +185,11 @@ Rollback dự kiến: giữ app nội bộ hoặc ngừng revision mới; chỉ 
 - Migration `0060_admission_limit` đã chạy sau backup product `/tmp/nl2data-product-before-0060-20261210.dump`; file tạm chưa restore thử hoặc lưu bền vững. Giới hạn lifetime 300 tính trong transaction khóa settings; admin chỉ có thể tăng. Initialization để admission đóng.
 - T1 `5a91d60` có identity Financial riêng; T2 `0e68992` xác minh graph tương đương contract retrieval. Tích hợp identity và graph verifier nhưng chưa xác minh runtime Azure.
 - Owner quy định aggregate cố định, tối thiểu 20 cá nhân, kiểm tra suy luận chéo. Chưa có tập aggregate được xây dựng và review; product SQL boundary từ chối toàn bộ SQL, không bật admission đến khi chính sách được thực thi đầy đủ.
+
+### Cập nhật deployment và kiểm thử live
+
+- App `nl2data-product` ở `nl2data-product-standard-env`, external HTTPS ingress; Google Easy Auth được bật với hành vi chưa xác thực `Return401`. Hai managed identity product và Financial được gắn. Revision mới nhất `nl2data-product--0000002` dùng image commit `0816c6b2e9f14e14c370f5654f132a9176f66c56`, digest `sha256:cf42c06e6708251c22e2d2a9023db521752797d00e8550052fd9252a99397405`; chưa healthy. Không coi metadata Easy Auth là kiểm chứng claim hoặc ingress trust.
+- `nl2data.thuannp6.me` đã được Azure bind `SniEnabled` với managed certificate `mc-nl2data-produc-nl2data-thuannp6-0783`, provisioning `Succeeded`. TLS end-to-end, OAuth callback và Google bootstrap chưa xác minh.
+- PostgreSQL product ở `0060_admission_limit`, chưa có settings row bật admission. Test quota cạnh tranh và idempotency trên PostgreSQL disposable passed; admin HTTP 2 passed; identity, request protection và guard 9 passed. T1 xác minh quyền Financial identity bằng SET ROLE, chưa xác minh bằng token runtime. T2 ghi graph tương đương retrieval nhưng raw payload lệch; chưa chạy verifier từ ACA.
+- Các aggregate Financial theo chính sách owner chưa được xây dựng và review; product executor hiện từ chối SQL. Không bật admission hoặc khởi tạo pricing trước verified ADMIN bootstrap.
+- Revision chưa ready; console log stream timeout và phép probe qua exec Azure trả cluster WebSocket 500. Các system event cho thấy Key Vault sync thành công, container exit và probe failure; chưa đủ bằng chứng xác định root cause. CNAME propagation chưa ổn định ở mọi resolver; không sửa DNS.
