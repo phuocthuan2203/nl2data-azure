@@ -137,7 +137,31 @@ def test_admin_http_settings_and_cost():
                 assert (await c.get(f'/api/admin/runs/{rid}', headers=user)).status_code == 403
                 overview = (await c.get('/api/admin/overview', headers=admin)).json()
                 assert overview['questions'] == 1 and Decimal(overview['cost']['known_subtotal_usd']) == Decimal('1.08')
-                assert (await c.get('/api/admin/usage', headers=admin)).status_code == 200
+                aggregate = (await c.get('/api/admin/usage', headers=admin)).json()
+                assert aggregate['usage']['input_tokens'] == 500
+                assert aggregate['usage']['output_tokens'] == 40
+                assert aggregate['usage']['input_tokens_completeness'] == 'complete'
+                assert aggregate['usage']['output_tokens_completeness'] == 'complete'
+                assert aggregate['usage']['by_category']['embedding']['input_tokens'] == 100
+                assert aggregate['usage']['by_category']['embedding']['output_tokens'] is None
+                assert Decimal(aggregate['cost']['known_subtotal_usd']) == Decimal('1.08')
+                assert (await c.get('/api/admin/usage', headers=user)).status_code == 403
+                excluded = (await c.get('/api/admin/usage?start=2100-01-01T00:00:00Z', headers=admin)).json()
+                assert excluded['questions'] == 0 and excluded['usage']['input_tokens'] is None
+                assert excluded['usage']['input_tokens_completeness'] == 'unavailable'
+                assert excluded['usage']['output_tokens_completeness'] == 'unavailable'
+                # Simulate a historical attempt whose input measurement was not recorded.
+                from sqlalchemy import select
+                from app.persistence.schema import UsageRow
+                from sqlalchemy.ext.asyncio import async_sessionmaker
+                async with async_sessionmaker(db, expire_on_commit=False).begin() as session:
+                    row = (await session.scalars(select(UsageRow).where(UsageRow.run_id == UUID(rid)))).first()
+                    row.data = row.data | {'input_tokens': None}
+                partial = (await c.get('/api/admin/usage', headers=admin)).json()
+                assert partial['usage']['input_tokens'] == 400
+                assert partial['usage']['input_tokens_completeness'] == 'partial'
+                assert partial['usage']['output_tokens'] == 40
+                assert partial['usage']['output_tokens_completeness'] == 'complete'
                 assert (await c.get('/api/admin/costs?group_by=category', headers=admin)).status_code == 200
                 listed = (await c.get('/api/admin/runs?outcome=refused&search=hi', headers=admin)).json()
                 assert listed['total'] == 1 and listed['items'][0]['question'] == 'hi'

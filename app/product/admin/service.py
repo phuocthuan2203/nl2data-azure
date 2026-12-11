@@ -42,6 +42,22 @@ def _run(row, user=None):
             "outcome_reason": row.outcome_reason, "error": row.error}
 
 
+def _token_total(measurements, field, kind=None):
+    applicable = [attempt for item in measurements for attempt in item["attempts"]
+                  if (kind is None or attempt["kind"] == kind)
+                  and (field != "output_tokens" or attempt["kind"] != "embedding")]
+    known = [attempt[field] for attempt in applicable if attempt[field] is not None]
+    uncertain = any(
+        item["missing_usage_events"] or item["usage"]["incomplete_invocations"]
+        or item["usage"]["unknown_kind_invocations"]
+        or item["usage"]["unknown_status_attempts"]
+        for item in measurements
+    ) or any(attempt[field] is None or attempt["kind"] not in ("chat", "embedding")
+             for attempt in applicable)
+    return {"value": sum(known) if known else None,
+            "completeness": "unavailable" if not known else "partial" if uncertain else "complete"}
+
+
 class AdminService:
     def __init__(self, engine, supported_engines, *, effective_runtime_verified=False, evidence_manager=None):
         self.sessions = async_sessionmaker(engine, expire_on_commit=False)
@@ -333,6 +349,7 @@ class AdminService:
         usage["by_category"] = category_usage
         return {"run": _run(row, owner), "usage": usage, "attempts": attempts,
                 "durations": durations.model_dump(mode="json"), "cost": asdict(estimate),
+                "missing_usage_events": missing_events,
                 "evidence": [{"span_id": str(s.span_id), "operation": s.operation,
                               "component": s.component, "kind": s.attributes.get("kind") if s.operation == "model.invoke" else None, "status": s.status,
                               "started_at": s.started_at, "ended_at": s.ended_at,
@@ -407,12 +424,14 @@ class AdminService:
             for kind in ("chat", "embedding"):
                 counts["by_category"][kind] = {}
                 for key in ("input_tokens", "output_tokens"):
-                    values = [item["usage"]["by_category"][kind][key] for item in measurements]
-                    counts["by_category"][kind][key] = sum(values) if values and all(v is not None for v in values) else None
+                    result = _token_total(measurements, key, kind)
+                    counts["by_category"][kind][key] = result["value"]
+                    counts["by_category"][kind][key + "_completeness"] = result["completeness"]
             tokens = {}
             for key in ("input_tokens", "output_tokens", "cached_tokens"):
-                values = [item["usage"][key] for item in measurements]
-                tokens[key] = sum(values) if all(v is not None for v in values) else None
+                result = _token_total(measurements, key)
+                tokens[key] = result["value"]
+                tokens[key + "_completeness"] = result["completeness"]
             estimates = [Estimate(**(item["cost"] | {"provenance": tuple(
                 Price(**(p | {"meter_ids": tuple(p["meter_ids"]) if p.get("meter_ids") is not None else None}))
                 for p in item["cost"]["provenance"])})) for item in measurements]

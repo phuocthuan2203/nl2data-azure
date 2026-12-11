@@ -313,15 +313,20 @@ async function usage() {
     d.usage.input_tokens,
     d.usage.output_tokens
   ].forEach((x, i) => write(strong[i], x));
+  for (const [i, key] of [[2, 'input_tokens'], [3, 'output_tokens']]) {
+    host.querySelectorAll('.metric small')[i].textContent = d.usage[key + '_completeness'] === 'partial' ? 'Partial · recorded subtotal' : 'Recorded total';
+  }
   const p = host.querySelectorAll(':scope > .panel')[0];
   write(p.querySelector('.section-head strong'), d.cost.known_subtotal_usd == null ? null : `${ money(d.cost.known_subtotal_usd) } ${ d.cost.currency }`);
-  write(p.querySelector('.notice'), `${ d.cost.completeness }${ d.cost.completeness === 'partial' ? ' \xB7 known subtotal' : '' }. Estimated AI consumption, not Azure billing. ${ (d.cost.provenance || []).map(x => `${ x.version } · ${ val(x.region) } · ${ val(x.verification_status) }${ x.reference_region ? ' \xB7 reference ' + x.reference_region : '' }${ x.verification_note ? ' \xB7 ' + x.verification_note : '' }`).join('; ') }`);
+  write(p.querySelector('.cost-completeness'), d.cost.completeness === 'partial' ? 'Partial' : d.cost.completeness === 'complete' ? 'Complete' : 'Unavailable');
   const rows = host.querySelectorAll('tbody tr');
   for (let i = 0; i < rows.length; i++) {
     const type = i === 0 ? 'chat' : 'embedding', cells = rows[i].querySelectorAll('td'), group = groups.items.find(x => x.key === type);
     write(cells[1], i === 0 ? d.usage.chat_invocations : d.usage.embedding_invocations);
-    write(cells[2], d.usage.by_category?.[type]?.input_tokens);
-    write(cells[3], d.usage.by_category?.[type]?.output_tokens);
+    for (const [index, key] of [[2, 'input_tokens'], [3, 'output_tokens']]) {
+      const category = d.usage.by_category?.[type];
+      write(cells[index], type === 'embedding' && index === 3 ? 'Not applicable' : category?.[key] == null ? null : `${category[key]}${category[key + '_completeness'] === 'partial' ? ' · Partial' : ''}`);
+    }
     write(cells[4], group?.cost.known_subtotal_usd == null ? null : `${ money(group.cost.known_subtotal_usd) } ${ group.cost.currency } · ${ group.cost.completeness }`);
   }
 }
